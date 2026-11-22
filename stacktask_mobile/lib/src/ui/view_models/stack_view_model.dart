@@ -38,6 +38,7 @@ class StackViewModel extends ChangeNotifier {
   String? _selectedGroupId;
   Map<String, int> _groupTaskCounts = const {};
 
+  String? _archiveGroupFilter;
   bool _isArchiveMode = false;
   TaskStatus? _archiveStatus;
   List<TaskCard> _archivedCards = const [];
@@ -55,6 +56,7 @@ class StackViewModel extends ChangeNotifier {
     NoteService? noteService,
     Uuid? uuid,
     String? initialSelectedGroupId,
+    String? initialArchiveGroupFilter,
   })  : _service = service ?? StackService(),
         _repository = repository,
         _groupRepository = groupRepository,
@@ -63,7 +65,8 @@ class StackViewModel extends ChangeNotifier {
         _groupService = groupService ?? TaskGroupService(),
         _noteService = noteService ?? NoteService(),
         _uuid = uuid ?? const Uuid(),
-        _selectedGroupId = initialSelectedGroupId;
+        _selectedGroupId = initialSelectedGroupId,
+        _archiveGroupFilter = initialArchiveGroupFilter;
 
   List<TaskCard> get cards => _service.all;
   int get count => _service.count;
@@ -88,6 +91,7 @@ class StackViewModel extends ChangeNotifier {
   bool get isArchiveMode => _isArchiveMode;
   TaskStatus? get archiveStatus => _archiveStatus;
   List<TaskCard> get archivedCards => _archivedCards;
+  String? get archiveGroupFilter => _archiveGroupFilter;
   Map<TaskStatus, int> get statusCounts => _statusCounts;
   int get doneCount => _statusCounts[TaskStatus.done] ?? 0;
   int get ignoredCount => _statusCounts[TaskStatus.ignored] ?? 0;
@@ -128,7 +132,7 @@ class StackViewModel extends ChangeNotifier {
           _selectedGroupId = value.isNotEmpty ? value.first.id : null;
         }
         await _refreshGroupCounts();
-        await _persistSelectedGroup();
+        await _persistMainState();
         notifyListeners();
       case Failure(:final error):
         _lastError = error;
@@ -136,8 +140,12 @@ class StackViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistSelectedGroup() =>
-      _stateService.save<MainState>(MainState(group: _selectedGroupId));
+  Future<void> _persistMainState() => _stateService.save<MainState>(
+        MainState(
+          group: _selectedGroupId,
+          archiveGroupFilter: _archiveGroupFilter,
+        ),
+      );
 
   Future<void> _refreshGroupCounts() async {
     final result = await _groupRepository.taskCountByGroup();
@@ -191,6 +199,7 @@ class StackViewModel extends ChangeNotifier {
     final result = await _repository.searchArchivedCards(
       status: status,
       limit: archiveLimit,
+      groupId: _archiveGroupFilter,
     );
     switch (result) {
       case Success(:final value):
@@ -245,7 +254,7 @@ class StackViewModel extends ChangeNotifier {
       return;
     }
     _selectedGroupId = groupId;
-    await _persistSelectedGroup();
+    await _persistMainState();
     notifyListeners();
     await loadCards();
     await loadNotes();
@@ -268,6 +277,16 @@ class StackViewModel extends ChangeNotifier {
     await loadCards();
   }
 
+  Future<void> setArchiveGroupFilter(String? groupId) async {
+    if (_archiveGroupFilter == groupId) return;
+    _archiveGroupFilter = groupId;
+    await _persistMainState();
+    notifyListeners();
+    if (_isArchiveMode) {
+      await _loadArchiveCards();
+    }
+  }
+
   Future<void> updateArchiveSearch(String query) async {
     _searchDebounce?.cancel();
     _searchDebounce = Timer(searchDebounce, () => _searchArchive(query));
@@ -280,6 +299,7 @@ class StackViewModel extends ChangeNotifier {
       status: status,
       query: query,
       limit: archiveLimit,
+      groupId: _archiveGroupFilter,
     );
     switch (result) {
       case Success(:final value):
@@ -306,7 +326,7 @@ class StackViewModel extends ChangeNotifier {
         _isArchiveMode = false;
         _archiveStatus = null;
         _archivedCards = const [];
-        await _persistSelectedGroup();
+        await _persistMainState();
         await _refreshGroupCounts();
         notifyListeners();
         await loadCards();
@@ -342,7 +362,7 @@ class StackViewModel extends ChangeNotifier {
               ? _groupService.all.first.id
               : TaskGroup.defaultId;
           _selectedGroupId = fallback;
-          await _persistSelectedGroup();
+          await _persistMainState();
         }
         await _refreshGroupCounts();
         notifyListeners();

@@ -354,6 +354,55 @@ void main() {
       );
     });
 
+    test('searchArchivedCards filters by groupId', () async {
+      await db.insert(DatabaseHelper.groupsTable, {
+        'id': 'g-work',
+        'name': 'Work',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      final a = TaskCard(
+        id: 'gf-1',
+        title: 'Alpha',
+        tag: 'dev',
+        groupId: TaskGroup.defaultId,
+        createdAt: DateTime(2025, 6, 1),
+      );
+      final b = TaskCard(
+        id: 'gf-2',
+        title: 'Beta',
+        tag: 'dev',
+        groupId: 'g-work',
+        createdAt: DateTime(2025, 6, 2),
+      );
+      await repository.saveCard(a, 0);
+      await repository.saveCard(b, 1);
+      for (final id in ['gf-1', 'gf-2']) {
+        await repository.updateCardStatus(id, TaskStatus.done);
+      }
+
+      final byGroup = await repository.searchArchivedCards(
+        status: TaskStatus.done,
+        groupId: 'g-work',
+      );
+      byGroup.when(
+        success: (cards) {
+          expect(cards.length, 1);
+          expect(cards.first.id, 'gf-2');
+        },
+        failure: (error) => fail('Should not fail: $error'),
+      );
+
+      final all = await repository.searchArchivedCards(
+        status: TaskStatus.done,
+      );
+      all.when(
+        success: (cards) {
+          expect(cards.length, 2);
+        },
+        failure: (error) => fail('Should not fail: $error'),
+      );
+    });
+
     test('countByStatus returns counts per status', () async {
       final c1 = TaskCard(
         id: 'cnt-1',

@@ -65,13 +65,24 @@ class StackRepository {
     required TaskStatus status,
     String query = '',
     int limit = 8,
+    String? groupId,
   }) async {
     try {
       final pattern = '%${query.trim()}%';
+      final where = StringBuffer('status = ?');
+      final args = <Object>[status.name];
+      if (query.trim().isNotEmpty) {
+        where.write(' AND (title LIKE ? OR description LIKE ?)');
+        args.addAll([pattern, pattern]);
+      }
+      if (groupId != null) {
+        where.write(' AND group_id = ?');
+        args.add(groupId);
+      }
       final maps = await _db.query(
         DatabaseHelper.tasksTable,
-        where: 'status = ? AND (title LIKE ? OR description LIKE ?)',
-        whereArgs: [status.name, pattern, pattern],
+        where: where.toString(),
+        whereArgs: args,
         orderBy: 'created_at DESC',
         limit: limit,
       );

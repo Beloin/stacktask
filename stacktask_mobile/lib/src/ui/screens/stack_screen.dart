@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stacktask_mobile/src/core/database/database_helper.dart';
 import 'package:stacktask_mobile/src/core/models/task_card.dart';
+import 'package:stacktask_mobile/src/core/models/task_group.dart';
 import 'package:stacktask_mobile/src/core/models/task_status.dart';
 import 'package:stacktask_mobile/src/core/repositories/group_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/note_repository.dart';
@@ -58,12 +59,15 @@ class StackScreen extends StatelessWidget {
     );
     final noteRepository = NoteRepository(database: db);
     final initialGroupId = stateService.get<MainState>()?.group;
+    final initialArchiveGroupFilter =
+        stateService.get<MainState>()?.archiveGroupFilter;
     final vm = StackViewModel(
       repository: stackRepository,
       groupRepository: groupRepository,
       noteRepository: noteRepository,
       stateService: stateService,
       initialSelectedGroupId: initialGroupId,
+      initialArchiveGroupFilter: initialArchiveGroupFilter,
     );
     await vm.bootstrap();
     return vm;
@@ -123,7 +127,7 @@ class _StackScreenBody extends StatelessWidget {
                   ),
                   _CardArea(isArchive: isArchive),
                   const Align(
-                    alignment: Alignment(-1.0, -0.5),
+                    alignment: Alignment(-1.0, -0.6),
                     child: Padding(
                       padding: EdgeInsets.only(left: 12),
                       child: _DrawerHandle(),
@@ -203,13 +207,19 @@ class _CardArea extends StatelessWidget {
                       : vm.ignoredCount)
                   : vm.count,
             ),
-            if (isArchive)
+            if (isArchive) ...[
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                 child: _ArchiveSearchField(
                   onChanged: vm.updateArchiveSearch,
                 ),
               ),
+              _ArchiveGroupFilter(
+                groups: vm.groups,
+                selectedId: vm.archiveGroupFilter,
+                onSelected: vm.setArchiveGroupFilter,
+              ),
+            ],
             Expanded(
               child: cards.isEmpty
                   ? const EmptyStateWidget()
@@ -322,6 +332,84 @@ class _ArchiveSearchFieldState extends State<_ArchiveSearchField> {
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(
             color: AppColors.accentLight.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArchiveGroupFilter extends StatelessWidget {
+  final List<TaskGroup> groups;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+
+  const _ArchiveGroupFilter({
+    required this.groups,
+    required this.selectedId,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SizedBox(
+        height: 36,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          children: [
+            _ArchiveFilterChip(
+              label: 'All',
+              isActive: selectedId == null,
+              onTap: () => onSelected(null),
+            ),
+            for (final group in groups)
+              _ArchiveFilterChip(
+                label: group.name,
+                isActive: selectedId == group.id,
+                onTap: () => onSelected(group.id),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ArchiveFilterChip extends StatelessWidget {
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _ArchiveFilterChip({
+    required this.label,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: isActive ? AppColors.accent : AppColors.inputFill,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: isActive ? AppColors.textWhite : AppColors.textMuted,
+                fontSize: 13,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
           ),
         ),
       ),

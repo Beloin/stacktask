@@ -494,6 +494,30 @@ void main() {
         expect(vm2.selectedGroupId, workId);
         expect(vm2.selectedGroupName, 'Work');
       });
+
+      test('restores archive group filter on relaunch', () async {
+        await viewModel.addGroup('Work');
+        final workId = viewModel.selectedGroupId!;
+        await viewModel.setArchiveGroupFilter(workId);
+
+        final repository2 = StackRepository(database: db);
+        final groupRepository2 = GroupRepository(
+          database: db,
+          stackRepository: repository2,
+        );
+        final noteRepository2 = NoteRepository(database: db);
+        final vm2 = StackViewModel(
+          repository: repository2,
+          groupRepository: groupRepository2,
+          noteRepository: noteRepository2,
+          stateService: stateService,
+          initialSelectedGroupId: stateService.get<MainState>()?.group,
+          initialArchiveGroupFilter:
+              stateService.get<MainState>()?.archiveGroupFilter,
+        );
+        await vm2.bootstrap();
+        expect(vm2.archiveGroupFilter, workId);
+      });
     });
 
     group('archive mode', () {
@@ -611,6 +635,28 @@ void main() {
         await viewModel.openArchive(TaskStatus.ignored);
         expect(viewModel.selectedGroupName, 'IGNORED');
         expect(viewModel.archivedCards.length, 1);
+      });
+
+      test('setArchiveGroupFilter filters archived cards by group', () async {
+        await viewModel.addCard(title: 'Default done', tag: 'dev');
+        await viewModel.markCardAsDone(0);
+        await viewModel.addGroup('Work');
+        final workId = viewModel.selectedGroupId!;
+        await viewModel.addCard(title: 'Work done', tag: 'dev');
+        await viewModel.markCardAsDone(0);
+
+        await viewModel.openArchive(TaskStatus.done);
+        expect(viewModel.archivedCards.length, 2);
+
+        await viewModel.setArchiveGroupFilter(workId);
+        expect(viewModel.archivedCards.length, 1);
+        expect(viewModel.archivedCards.first.title, 'Work done');
+
+        await viewModel.setArchiveGroupFilter(null);
+        expect(viewModel.archivedCards.length, 2);
+
+        await viewModel.setArchiveGroupFilter(workId);
+        expect(stateService.get<MainState>()?.archiveGroupFilter, workId);
       });
 
       test('loadCards loads only doing cards for the group', () async {
