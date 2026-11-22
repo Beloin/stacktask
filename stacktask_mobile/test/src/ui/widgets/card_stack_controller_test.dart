@@ -39,7 +39,7 @@ void main() {
       final controller =
           CardStackController(onMoveCard: (f, t) => moves.add([f, t]));
       controller.select(2);
-      controller.onSelectedDragUpdate(const Offset(0, 80));
+      controller.updateSelectionDrag(dragX: 0, dragY: 80, bypassedIndex: 0);
       controller.onSelectedDragEnd();
       expect(moves, [
         [2, 0],
@@ -147,7 +147,7 @@ void main() {
     test('isBypassed reflects range between selected and bypassed', () {
       final controller = CardStackController();
       controller.select(1);
-      controller.onSelectedDragUpdate(const Offset(0, 80));
+      controller.updateSelectionDrag(dragX: 0, dragY: 80, bypassedIndex: 0);
       expect(controller.bypassedIndex, 0);
       expect(controller.isBypassed(0), isTrue);
       expect(controller.isBypassed(1), isTrue);

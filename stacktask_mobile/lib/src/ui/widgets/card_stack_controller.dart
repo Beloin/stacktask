@@ -97,30 +97,16 @@ class CardStackController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void onSelectedDragStart() {
+  void updateSelectionDrag({
+    required double dragX,
+    required double dragY,
+    required int bypassedIndex,
+  }) {
     if (_selectedIndex == null) return;
-    _selectedDragX = 0;
-    _selectedDragY = 0;
+    _selectedDragX = dragX;
+    _selectedDragY = dragY;
+    _bypassedIndex = bypassedIndex;
     notifyListeners();
-  }
-
-  void onSelectedDragUpdate(Offset offsetFromOrigin) {
-    if (_selectedIndex == null) return;
-    _selectedDragX = offsetFromOrigin.dx;
-    _selectedDragY = offsetFromOrigin.dy;
-    _bypassedIndex = _calcBypassedIndex();
-    notifyListeners();
-  }
-
-  int? _calcBypassedIndex() {
-    if (_selectedIndex == null) return _selectedIndex;
-    final from = _selectedIndex!;
-    const cardSpacing = 40.0;
-    final steps = (-_selectedDragY / cardSpacing).floor();
-    if (steps == 0) return from;
-    final target = from + steps;
-    if (target < 0) return 0;
-    return target;
   }
 
   void onSelectedDragEnd() {

@@ -37,11 +37,16 @@ class _CardStackWidget2State extends State<CardStackWidget2>
   static const double _topFadeFraction = 0.10;
   static const double _focusShrink = 0.85;
   static const double _focusDarken = 0.75;
-  static const double _scrollLiftFraction = 0.08;
+  static const double _scrollLiftFraction = 0.15;
+  static const double _autoScrollZoneFraction = 0.22;
+  static const double _autoScrollSpeed = 5.0;
 
+  final GlobalKey _deckKey = GlobalKey();
   late final CardStackController _controller;
   late final AnimationController _flingController;
   double _scrollOffset = 0;
+  double _selectionScroll = 0;
+  double _selectionGrabOffset = 0;
 
   double get _maxScroll {
     final n = widget.cards.length;
@@ -149,6 +154,99 @@ class _CardStackWidget2State extends State<CardStackWidget2>
     );
   }
 
+  void _beginSelection(int index, Offset globalPosition) {
+    _selectionScroll = 0;
+    _selectionGrabOffset = _grabOffsetFor(index, globalPosition);
+    _controller.select(index);
+  }
+
+  double _grabOffsetFor(int index, Offset globalPosition) {
+    final box = _deckKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return 0;
+    final height = box.size.height;
+    final localY = box.globalToLocal(globalPosition).dy;
+    final activeIndex = _activeIndexFor(_scrollOffset);
+    final frontCardTop = _frontCardTopFor(
+      activeIndex: activeIndex,
+      effectiveOffset: _scrollOffset,
+      viewportHeight: height,
+    );
+    final topSelected = frontCardTop - (index - activeIndex) * _cardSpacing;
+    return localY - topSelected;
+  }
+
+  void _endSelection() {
+    setState(() => _selectionScroll = 0);
+    _controller.onSelectedDragEnd();
+  }
+
+  double _frontCardTopFor({
+    required int activeIndex,
+    required double effectiveOffset,
+    required double viewportHeight,
+  }) {
+    final activeCard = widget.cards[activeIndex];
+    final activeHeight = _heightFor(activeCard, 1.0);
+    final scrollProgress = (effectiveOffset / _cardSpacing).clamp(0.0, 1.0);
+    final lift = viewportHeight * _scrollLiftFraction * scrollProgress;
+    return viewportHeight - _bottomPadding - activeHeight - lift;
+  }
+
+  void _handleSelectionDrag(double dragX, Offset globalPosition) {
+    final selectedIndex = _controller.selectedIndex;
+    if (selectedIndex == null) return;
+    final box = _deckKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+
+    final local = box.globalToLocal(globalPosition);
+    final height = box.size.height;
+    if (height <= 0) return;
+    final n = widget.cards.length;
+
+    final activeIndex = _activeIndexFor(_scrollOffset);
+    final minScroll = -activeIndex * _cardSpacing;
+    final maxScroll = (n - 1 - activeIndex) * _cardSpacing;
+
+    final zone = height * _autoScrollZoneFraction;
+    double scrollDelta = 0;
+    if (local.dy < zone) {
+      final t = 1.0 - (local.dy / zone).clamp(0.0, 1.0);
+      scrollDelta = _autoScrollSpeed * t;
+    } else if (local.dy > height - zone) {
+      final t = ((local.dy - (height - zone)) / zone).clamp(0.0, 1.0);
+      scrollDelta = -_autoScrollSpeed * t;
+    }
+
+    if (scrollDelta != 0) {
+      setState(() {
+        _selectionScroll =
+            (_selectionScroll + scrollDelta).clamp(minScroll, maxScroll);
+      });
+    }
+
+    final frontCardTop = _frontCardTopFor(
+      activeIndex: activeIndex,
+      effectiveOffset: _scrollOffset + _selectionScroll,
+      viewportHeight: height,
+    );
+    final shiftedFront = frontCardTop + _selectionScroll;
+    final topSelected =
+        shiftedFront - (selectedIndex - activeIndex) * _cardSpacing;
+    final cardTop = local.dy - _selectionGrabOffset;
+    final dragY = cardTop - topSelected;
+    final rawBypassed =
+        (activeIndex + (shiftedFront - cardTop) / _cardSpacing).round();
+    final bypassed = rawBypassed < 0
+        ? 0
+        : (rawBypassed > n - 1 ? n - 1 : rawBypassed);
+
+    _controller.updateSelectionDrag(
+      dragX: dragX,
+      dragY: dragY,
+      bypassedIndex: bypassed,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.cards.isEmpty) return const SizedBox.shrink();
@@ -162,13 +260,11 @@ class _CardStackWidget2State extends State<CardStackWidget2>
         final topFadeBand = constraints.maxHeight * _topFadeFraction;
         final isSelecting = _controller.selectedIndex != null;
         final atRest = _atRest;
-        final activeCard = widget.cards[activeIndex];
-        final activeCardHeight = _heightFor(activeCard, 1.0);
-        final scrollProgress = (_scrollOffset / _cardSpacing).clamp(0.0, 1.0);
-        final lift =
-            constraints.maxHeight * _scrollLiftFraction * scrollProgress;
-        final frontCardTop =
-            constraints.maxHeight - _bottomPadding - activeCardHeight - lift;
+        final frontCardTop = _frontCardTopFor(
+          activeIndex: activeIndex,
+          effectiveOffset: _scrollOffset + _selectionScroll,
+          viewportHeight: constraints.maxHeight,
+        );
 
         final cards = <Widget>[
           for (int i = 0; i < activeIndex; i++)
@@ -214,6 +310,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
               ? null
               : (d) => _fling(d.velocity.pixelsPerSecond.dy),
           child: Stack(
+            key: _deckKey,
             clipBehavior: Clip.none,
             children: [
               ...cards,
@@ -307,13 +404,16 @@ class _CardStackWidget2State extends State<CardStackWidget2>
     final height = _heightFor(card, progress);
     final fullWidth = areaWidth * 0.88;
     final left = (areaWidth - fullWidth) / 2;
-    final top = frontCardTop - (index - activeIndex) * _cardSpacing;
+    final top =
+        frontCardTop - (index - activeIndex) * _cardSpacing + _selectionScroll;
     final opacity = _topOpacityFor(top, topFadeBand);
     final darken = (!isActive && !atRest) ? _focusDarken : 1.0;
     final focusScale = (!isActive && !atRest) ? _focusShrink : 1.0;
 
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 240),
+      duration: _controller.selectedIndex != null
+          ? Duration.zero
+          : const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
       top: top,
       left: left,
@@ -363,11 +463,13 @@ class _CardStackWidget2State extends State<CardStackWidget2>
                 isSelected: isSelected,
                 progress: progress,
                 showSelectionBorder: showSelectionBorder,
+                glow: isBypassed,
               )
             : _buildCardShell(
                 card,
                 progress: progress,
                 showSelectionBorder: showSelectionBorder,
+                glow: isBypassed,
               );
 
         return GestureDetector(
@@ -382,13 +484,14 @@ class _CardStackWidget2State extends State<CardStackWidget2>
           onHorizontalDragEnd: isActive && !widget.readOnly
               ? _handleFrontDragEnd
               : null,
-          onLongPressStart:
-              widget.readOnly ? null : (_) => _controller.select(index),
+          onLongPressStart: widget.readOnly
+              ? null
+              : (d) => _beginSelection(index, d.globalPosition),
           onLongPressMoveUpdate: widget.readOnly
               ? null
-              : (d) => _controller.onSelectedDragUpdate(d.offsetFromOrigin),
+              : (d) => _handleSelectionDrag(d.offsetFromOrigin.dx, d.globalPosition),
           onLongPressEnd:
-              widget.readOnly ? null : (_) => _controller.onSelectedDragEnd(),
+              widget.readOnly ? null : (_) => _endSelection(),
           child: Stack(
             alignment: Alignment.center,
             clipBehavior: Clip.none,
@@ -431,6 +534,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
     required bool isSelected,
     required double progress,
     required bool showSelectionBorder,
+    required bool glow,
   }) {
     final target = _controller.isSwipingOut
         ? _controller.swipeOutTarget
@@ -455,6 +559,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
         card,
         progress: progress,
         showSelectionBorder: showSelectionBorder,
+        glow: glow,
       ),
     );
   }
@@ -569,6 +674,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
     TaskCard card, {
     required double progress,
     bool showSelectionBorder = false,
+    bool glow = false,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -586,6 +692,12 @@ class _CardStackWidget2State extends State<CardStackWidget2>
             blurRadius: 32,
             offset: const Offset(0, 8),
           ),
+          if (glow)
+            BoxShadow(
+              color: AppColors.accent.withValues(alpha: 0.55),
+              blurRadius: 28,
+              spreadRadius: 3,
+            ),
         ],
       ),
       clipBehavior: Clip.antiAlias,
