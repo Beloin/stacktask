@@ -2,14 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:stacktask_mobile/src/core/models/task_card.dart';
 import 'package:stacktask_mobile/src/core/models/task_tag.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
+import 'package:stacktask_mobile/src/ui/widgets/markdown_view.dart';
 import 'package:stacktask_mobile/src/ui/widgets/tag_pill_widget.dart';
 
 class TaskDetailModal extends StatelessWidget {
+  static const int _descriptionPreviewLines = 10;
+
   final TaskCard card;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onDismiss;
   final VoidCallback? onMove;
+  final VoidCallback? onExpandDescription;
 
   const TaskDetailModal({
     super.key,
@@ -18,6 +22,7 @@ class TaskDetailModal extends StatelessWidget {
     this.onDelete,
     this.onDismiss,
     this.onMove,
+    this.onExpandDescription,
   });
 
   @override
@@ -62,25 +67,7 @@ class TaskDetailModal extends StatelessWidget {
                   _buildMetadataRow(card),
                   if (card.description.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text(
-                      'DESCRIPTION',
-                      style: TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      card.description,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                      ),
-                    ),
+                    _buildDescriptionSection(card),
                   ],
                   const SizedBox(height: 18),
                   _buildPriorityRow(card.priority),
@@ -187,6 +174,57 @@ class TaskDetailModal extends StatelessWidget {
           const SizedBox(height: 28),
         ],
       ),
+    );
+  }
+
+  Widget _buildDescriptionSection(TaskCard card) {
+    final lines = card.description.split('\n');
+    final truncated = lines.length > _descriptionPreviewLines;
+    final preview = truncated
+        ? lines.take(_descriptionPreviewLines).join('\n')
+        : card.description;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'DESCRIPTION',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                ),
+              ),
+            ),
+            if (onExpandDescription != null)
+              IconButton(
+                onPressed: onExpandDescription,
+                icon: const Icon(
+                  Icons.open_in_full,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        MarkdownView(data: preview),
+        if (truncated)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '...',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.5),
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+      ],
     );
   }
 

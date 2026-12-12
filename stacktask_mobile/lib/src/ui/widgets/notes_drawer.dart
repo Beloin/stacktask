@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stacktask_mobile/src/core/models/note.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
+import 'package:stacktask_mobile/src/ui/screens/task_description_screen.dart';
 import 'package:stacktask_mobile/src/ui/view_models/stack_view_model.dart';
 import 'package:stacktask_mobile/src/ui/widgets/note_card_widget.dart';
 import 'package:stacktask_mobile/src/ui/widgets/note_detail_modal.dart';
@@ -117,17 +118,43 @@ class NotesDrawer extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _NoteDetailSheet(
-        note: note,
-        onDismiss: () => Navigator.of(context).pop(),
-        onDelete: () {
-          Navigator.of(context).pop();
-          vm.deleteNote(note.id);
-        },
-        onEdit: () {
-          Navigator.of(context).pop();
-          _showNoteEditor(context, vm, note);
-        },
+      builder: (_) => ChangeNotifierProvider.value(
+        value: vm,
+        child: _NoteDetailSheet(
+          note: note,
+          onDismiss: () => Navigator.of(context).pop(),
+          onDelete: () {
+            Navigator.of(context).pop();
+            vm.deleteNote(note.id);
+          },
+          onEdit: () {
+            Navigator.of(context).pop();
+            _showNoteEditor(context, vm, note);
+          },
+          onExpandDescription: () =>
+              _openNoteDescription(context, vm, note),
+        ),
+      ),
+    );
+  }
+
+  void _openNoteDescription(
+    BuildContext context,
+    StackViewModel vm,
+    Note note,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TaskDescriptionScreen(
+          initialDescription: note.description,
+          onSave: (description) async {
+            await vm.updateNote(
+              id: note.id,
+              title: note.title,
+              description: description,
+            );
+          },
+        ),
       ),
     );
   }
@@ -138,34 +165,48 @@ class _NoteDetailSheet extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback onDismiss;
+  final VoidCallback onExpandDescription;
 
   const _NoteDetailSheet({
     required this.note,
     required this.onEdit,
     required this.onDelete,
     required this.onDismiss,
+    required this.onExpandDescription,
   });
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onDismiss,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        color: Colors.black54,
-        child: DraggableScrollableSheet(
-          initialChildSize: 0.5,
-          minChildSize: 0.4,
-          maxChildSize: 0.9,
-          builder: (context, scrollController) {
-            return NoteDetailModal(
-              note: note,
-              onEdit: onEdit,
-              onDelete: onDelete,
-            );
-          },
-        ),
-      ),
+    return Consumer<StackViewModel>(
+      builder: (context, vm, _) {
+        Note liveNote = note;
+        for (final n in vm.notes) {
+          if (n.id == note.id) {
+            liveNote = n;
+            break;
+          }
+        }
+        return GestureDetector(
+          onTap: onDismiss,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            color: Colors.black54,
+            child: DraggableScrollableSheet(
+              initialChildSize: 0.5,
+              minChildSize: 0.4,
+              maxChildSize: 0.9,
+              builder: (context, scrollController) {
+                return NoteDetailModal(
+                  note: liveNote,
+                  onEdit: onEdit,
+                  onDelete: onDelete,
+                  onExpandDescription: onExpandDescription,
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }
