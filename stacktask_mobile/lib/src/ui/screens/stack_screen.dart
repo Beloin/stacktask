@@ -12,6 +12,7 @@ import 'package:stacktask_mobile/src/core/state/state_service.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
 import 'package:stacktask_mobile/src/ui/view_models/stack_view_model.dart';
 import 'package:stacktask_mobile/src/ui/screens/add_task_screen.dart';
+import 'package:stacktask_mobile/src/ui/screens/task_description_screen.dart';
 import 'package:stacktask_mobile/src/ui/widgets/card_stack_widget2.dart';
 import 'package:stacktask_mobile/src/ui/widgets/empty_state_widget.dart';
 import 'package:stacktask_mobile/src/ui/widgets/fab_widget.dart';
@@ -430,53 +431,90 @@ class _TaskDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => Navigator.of(context).pop(),
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        color: Colors.black54,
-        child: DraggableScrollableSheet(
-          initialChildSize: 0.7,
-          minChildSize: 0.5,
-          maxChildSize: 0.9,
-          builder: (context, scrollController) {
-            return TaskDetailModal(
-              card: card,
-              onDismiss: () => Navigator.of(context).pop(),
-              onDelete: readOnly
-                  ? null
-                  : () {
-                      Navigator.of(context).pop();
-                      context.read<StackViewModel>().removeCardAt(cardIndex);
-                    },
-              onEdit: readOnly
-                  ? null
-                  : () {
-                      Navigator.of(context).pop();
-                      _openEditTaskModal(context, cardIndex);
-                    },
-              onMove: readOnly
-                  ? null
-                  : () {
-                      final vm = context.read<StackViewModel>();
-                      GroupPickerSheet.show(
-                        context,
-                        groups: vm.groups,
-                        currentGroupId: card.groupId,
-                        onSelected: (groupId) async {
-                          final moved =
-                              await vm.moveCardToGroup(card.id, groupId);
-                          if (moved && context.mounted) {
-                            Navigator.of(context).pop();
-                          }
+    return Consumer<StackViewModel>(
+      builder: (context, vm, _) {
+        final liveCard = readOnly ? card : (vm.cardAt(cardIndex) ?? card);
+        return GestureDetector(
+          onTap: () => Navigator.of(context).pop(),
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            color: Colors.black54,
+            child: DraggableScrollableSheet(
+              initialChildSize: 0.7,
+              minChildSize: 0.5,
+              maxChildSize: 0.9,
+              builder: (context, scrollController) {
+                return TaskDetailModal(
+                  card: liveCard,
+                  onDismiss: () => Navigator.of(context).pop(),
+                  onDelete: readOnly
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                          context
+                              .read<StackViewModel>()
+                              .removeCardAt(cardIndex);
                         },
-                      );
-                    },
-            );
-          },
-        ),
-      ),
+                  onEdit: readOnly
+                      ? null
+                      : () {
+                          _openEditTaskModal(context, cardIndex);
+                        },
+                  onMove: readOnly
+                      ? null
+                      : () {
+                          final vm = context.read<StackViewModel>();
+                          GroupPickerSheet.show(
+                            context,
+                            groups: vm.groups,
+                            currentGroupId: liveCard.groupId,
+                            onSelected: (groupId) async {
+                              final moved =
+                                  await vm.moveCardToGroup(liveCard.id, groupId);
+                              if (moved && context.mounted) {
+                                Navigator.of(context).pop();
+                              }
+                            },
+                          );
+                        },
+                  onExpandDescription: readOnly
+                      ? null
+                      : () {
+                          _openDescriptionScreen(context, liveCard);
+                        },
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
+  }
+
+  void _openDescriptionScreen(BuildContext context, TaskCard card) {
+    final vm = context.read<StackViewModel>();
+    vm.openModal();
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(
+            builder: (_) => TaskDescriptionScreen(
+              initialDescription: card.description,
+              onSave: (description) async {
+                await vm.updateCard(
+                  id: card.id,
+                  title: card.title,
+                  tag: card.tag,
+                  description: description,
+                  timeEstimate: card.timeEstimate,
+                  priority: card.priority,
+                );
+              },
+            ),
+          ),
+        )
+        .whenComplete(() {
+      vm.closeModal();
+    });
   }
 
   void _openEditTaskModal(BuildContext context, int index) {

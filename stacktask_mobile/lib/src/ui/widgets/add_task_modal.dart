@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:stacktask_mobile/src/core/models/task_card.dart';
 import 'package:stacktask_mobile/src/core/models/task_tag.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
+import 'package:stacktask_mobile/src/ui/screens/task_description_screen.dart';
 
 class AddTaskModal extends StatefulWidget {
   final void Function({
@@ -64,6 +65,24 @@ class _AddTaskModalState extends State<AddTaskModal> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _openFullScreenMarkdown() async {
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => TaskDescriptionScreen(
+          initialDescription: _descriptionController.text,
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _descriptionController.text = result;
+        _descriptionController.selection = TextSelection.collapsed(
+          offset: result.length,
+        );
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
@@ -85,6 +104,14 @@ class _AddTaskModalState extends State<AddTaskModal> {
             controller: _descriptionController,
             hint: 'Description (optional)',
             maxLines: 3,
+            suffixIcon: IconButton(
+              onPressed: _openFullScreenMarkdown,
+              icon: const Icon(
+                Icons.open_in_full,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+            ),
           ),
           const SizedBox(height: 12),
           _buildTextField(
@@ -224,6 +251,7 @@ class _AddTaskModalState extends State<AddTaskModal> {
     required TextEditingController controller,
     required String hint,
     int maxLines = 1,
+    Widget? suffixIcon,
   }) {
     return TextField(
       controller: controller,
@@ -238,6 +266,10 @@ class _AddTaskModalState extends State<AddTaskModal> {
           color: Colors.white.withValues(alpha: 0.4),
           fontSize: 15,
         ),
+        suffixIcon: suffixIcon,
+        suffixIconConstraints: suffixIcon == null
+            ? null
+            : const BoxConstraints(minWidth: 48, minHeight: 48),
         filled: true,
         fillColor: AppColors.inputFill,
         border: OutlineInputBorder(
