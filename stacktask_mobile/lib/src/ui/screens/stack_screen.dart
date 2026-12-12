@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' show ImageDescriptor, ImageFilter, ImmutableBuffer;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stacktask_mobile/src/core/database/database_helper.dart';
@@ -75,8 +78,21 @@ class StackScreen extends StatelessWidget {
   }
 }
 
-class _StackScreenBody extends StatelessWidget {
+class _StackScreenBody extends StatefulWidget {
   const _StackScreenBody();
+
+  @override
+  State<_StackScreenBody> createState() => _StackScreenBodyState();
+}
+
+class _StackScreenBodyState extends State<_StackScreenBody> {
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _scrollOffset.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +100,9 @@ class _StackScreenBody extends StatelessWidget {
       builder: (context, vm, _) {
         final isArchive = vm.isArchiveMode;
         final isDone = vm.archiveStatus == TaskStatus.done;
+        final group = vm.selectedGroup();
+        final wallpaperBytes = isArchive ? null : vm.wallpaperBytes;
+        final showWallpaper = wallpaperBytes != null && group != null;
         final colors = isArchive
             ? (isDone
                 ? const [
@@ -123,10 +142,21 @@ class _StackScreenBody extends StatelessWidget {
                 children: [
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: _buildAmbientOrbs(isArchive: isArchive),
+                      child: showWallpaper
+                          ? _WallpaperLayer(
+                              bytes: wallpaperBytes,
+                              blurEnabled: group.blurEnabled,
+                              blurStrength: group.blurStrength,
+                              darkening: group.darkening,
+                              scrollOffset: _scrollOffset,
+                            )
+                          : _buildAmbientOrbs(isArchive: isArchive),
                     ),
                   ),
-                  _CardArea(isArchive: isArchive),
+                  _CardArea(
+                    isArchive: isArchive,
+                    scrollOffsetNotifier: _scrollOffset,
+                  ),
                   const Align(
                     alignment: Alignment(-1.0, -0.6),
                     child: Padding(
@@ -188,10 +218,134 @@ class _StackScreenBody extends StatelessWidget {
   }
 }
 
+class _WallpaperLayer extends StatefulWidget {
+  final Uint8List bytes;
+  final bool blurEnabled;
+  final double blurStrength;
+  final double darkening;
+  final ValueNotifier<double> scrollOffset;
+
+  const _WallpaperLayer({
+    required this.bytes,
+    required this.blurEnabled,
+    required this.blurStrength,
+    required this.darkening,
+    required this.scrollOffset,
+  });
+
+  @override
+  State<_WallpaperLayer> createState() => _WallpaperLayerState();
+}
+
+class _WallpaperLayerState extends State<_WallpaperLayer> {
+  static const double _overscanFactor = 1.15;
+  static const double _parallaxFactor = 0.05;
+
+  double? _imageAspect;
+
+  @override
+  void initState() {
+    super.initState();
+    _decodeImageAspect();
+  }
+
+  @override
+  void didUpdateWidget(covariant _WallpaperLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bytes != oldWidget.bytes) {
+      _decodeImageAspect();
+    }
+  }
+
+  Future<void> _decodeImageAspect() async {
+    final bytes = widget.bytes;
+    double? aspect;
+    try {
+      final buffer = await ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ImageDescriptor.encoded(buffer);
+      aspect = descriptor.width / descriptor.height;
+      descriptor.dispose();
+      buffer.dispose();
+    } catch (_) {
+      aspect = null;
+    }
+    if (!mounted) return;
+    setState(() => _imageAspect = aspect);
+  }
+
+  double _boxHeightFor(double height, double width) {
+    final minHeight = height * _overscanFactor;
+    final aspect = _imageAspect;
+    if (aspect == null || aspect <= 0) return minHeight;
+    final fittedHeight = width / aspect;
+    return fittedHeight > minHeight ? fittedHeight : minHeight;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        final boxHeight = _boxHeightFor(height, constraints.maxWidth);
+        final slack = (boxHeight - height) / 2.0;
+        final image = Image.memory(
+          widget.bytes,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
+        final blurred = widget.blurEnabled
+            ? ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: widget.blurStrength,
+                  sigmaY: widget.blurStrength,
+                ),
+                child: image,
+              )
+            : image;
+
+        return ClipRect(
+          child: Stack(
+            children: [
+              Positioned(
+                top: -slack,
+                left: 0,
+                right: 0,
+                height: boxHeight,
+                child: AnimatedBuilder(
+                  animation: widget.scrollOffset,
+                  builder: (context, _) {
+                    final dy = (widget.scrollOffset.value * _parallaxFactor)
+                        .clamp(-slack, slack);
+                    return Transform.translate(
+                      offset: Offset(0, dy),
+                      child: blurred,
+                    );
+                  },
+                ),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: widget.darkening),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _CardArea extends StatelessWidget {
   final bool isArchive;
+  final ValueNotifier<double>? scrollOffsetNotifier;
 
-  const _CardArea({required this.isArchive});
+  const _CardArea({
+    required this.isArchive,
+    this.scrollOffsetNotifier,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -233,6 +387,7 @@ class _CardArea extends StatelessWidget {
                         )
                       : CardStackWidget2(
                           cards: cards,
+                          scrollOffsetNotifier: scrollOffsetNotifier,
                           onCardTap: (i) => _openTaskDetailModal(context, vm, i),
                           onSwipeLeft: (i) => vm.ignoreCardAt(i),
                           onSwipeRight: (i) => vm.markCardAsDone(i),

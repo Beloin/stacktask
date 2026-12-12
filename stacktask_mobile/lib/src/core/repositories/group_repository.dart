@@ -117,6 +117,36 @@ class GroupRepository {
     }
   }
 
+  AsyncResult<void, ErrorCode> updateWallpaper({
+    required String id,
+    required String? wallpaperUri,
+    required bool blurEnabled,
+    required double blurStrength,
+    required double darkening,
+  }) async {
+    try {
+      final updated = await _db.update(
+        DatabaseHelper.groupsTable,
+        {
+          'wallpaper_uri': wallpaperUri,
+          'blur_enabled': blurEnabled ? 1 : 0,
+          'blur_strength': blurStrength,
+          'darkening': darkening,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      if (updated == 0) {
+        return Failure(ErrorCode.fromString(message: 'Group not found'));
+      }
+      return const Success(null);
+    } catch (e) {
+      return Failure(
+        ErrorCode.fromString(message: 'Failed to update wallpaper: $e'),
+      );
+    }
+  }
+
   AsyncResult<int, ErrorCode> deleteGroupCascade(String id) async {
     if (id == TaskGroup.defaultId) {
       return Failure(ErrorCode.fromString(message: 'Default group cannot be deleted'));

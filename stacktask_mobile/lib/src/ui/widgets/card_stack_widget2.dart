@@ -12,6 +12,7 @@ class CardStackWidget2 extends StatefulWidget {
   final ValueChanged<int>? onSwipeRight;
   final void Function(int from, int to)? onMoveCard;
   final bool readOnly;
+  final ValueNotifier<double>? scrollOffsetNotifier;
 
   const CardStackWidget2({
     super.key,
@@ -21,6 +22,7 @@ class CardStackWidget2 extends StatefulWidget {
     this.onSwipeRight,
     this.onMoveCard,
     this.readOnly = false,
+    this.scrollOffsetNotifier,
   });
 
   @override
@@ -40,6 +42,9 @@ class _CardStackWidget2State extends State<CardStackWidget2>
   static const double _scrollLiftFraction = 0.15;
   static const double _autoScrollZoneFraction = 0.22;
   static const double _autoScrollSpeed = 5.0;
+  static const double _minFlingVelocity = 200.0;
+  static const double _flingVelocityPerSlot = 200.0;
+  static const int _maxFlingSlots = 4;
 
   final GlobalKey _deckKey = GlobalKey();
   late final CardStackController _controller;
@@ -107,7 +112,9 @@ class _CardStackWidget2State extends State<CardStackWidget2>
     final maxScroll = _maxScroll;
     final next = _flingController.value.clamp(0.0, maxScroll);
     if ((next - _scrollOffset).abs() < 0.01) return;
-    setState(() => _scrollOffset = next);
+    _scrollOffset = next;
+    widget.scrollOffsetNotifier?.value = next;
+    setState(() {});
   }
 
   void _fling(double velocity) {
@@ -116,16 +123,24 @@ class _CardStackWidget2State extends State<CardStackWidget2>
       _snapToNearestSlot();
       return;
     }
-    _flingController.stop();
-    _flingController.value = _scrollOffset.clamp(0.0, maxScroll);
-    final simulation = ClampingScrollSimulation(
-      position: _scrollOffset,
-      velocity: velocity,
-    );
-    _flingController.animateWith(simulation).then((_) {
-      if (!mounted) return;
+    if (velocity.abs() < _minFlingVelocity) {
       _snapToNearestSlot();
-    });
+      return;
+    }
+    final slots = (velocity.abs() / _flingVelocityPerSlot)
+        .round()
+        .clamp(1, _maxFlingSlots);
+    final currentSlot = (_scrollOffset / _cardSpacing).round();
+    final targetSlot =
+        velocity > 0 ? currentSlot + slots : currentSlot - slots;
+    final target = (targetSlot * _cardSpacing).clamp(0.0, maxScroll);
+    _flingController.stop();
+    _flingController.value = _scrollOffset;
+    _flingController.animateTo(
+      target,
+      duration: Duration(milliseconds: 200 + slots * 60),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   void _snapToNearestSlot() {
@@ -304,6 +319,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
               : (d) {
                   _scrollOffset =
                       (_scrollOffset + d.delta.dy).clamp(0.0, maxScroll);
+                  widget.scrollOffsetNotifier?.value = _scrollOffset;
                   setState(() {});
                 },
           onVerticalDragEnd: isSelecting

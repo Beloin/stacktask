@@ -500,4 +500,68 @@ void main() {
       await databaseFactoryFfi.deleteDatabase(path);
     });
   });
+
+  group('DatabaseHelper migration v6 -> v7', () {
+    test('adds wallpaper columns with defaults to task_groups', () async {
+      final path = '${inMemoryDatabasePath}_v6_to_v7';
+      final v6 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 6,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE ${DatabaseHelper.groupsTable} (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+              )
+            ''');
+            await db.insert(DatabaseHelper.groupsTable, {
+              'id': TaskGroup.defaultId,
+              'name': TaskGroup.defaultName,
+              'created_at': DateTime.now().toIso8601String(),
+            });
+          },
+        ),
+      );
+
+      await v6.insert(DatabaseHelper.groupsTable, {
+        'id': 'g-existing',
+        'name': 'Existing',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      await v6.close();
+
+      final helper = DatabaseHelper.instance;
+      final upgraded = await helper.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final columns = await upgraded.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.groupsTable})',
+      );
+      final colNames = columns.map((c) => c['name'] as String).toList();
+      expect(colNames, containsAll([
+        'wallpaper_uri',
+        'blur_enabled',
+        'blur_strength',
+        'darkening',
+      ]));
+
+      final rows = await upgraded.query(
+        DatabaseHelper.groupsTable,
+        where: 'id = ?',
+        whereArgs: ['g-existing'],
+      );
+      expect(rows, hasLength(1));
+      expect(rows.first['wallpaper_uri'], isNull);
+      expect(rows.first['blur_enabled'], 0);
+      expect(rows.first['blur_strength'], 10.0);
+      expect(rows.first['darkening'], 0.35);
+
+      await upgraded.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+  });
 }

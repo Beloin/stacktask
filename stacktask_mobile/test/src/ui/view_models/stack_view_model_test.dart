@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -7,6 +9,9 @@ import 'package:stacktask_mobile/src/core/models/task_status.dart';
 import 'package:stacktask_mobile/src/core/repositories/group_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/note_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/stack_repository.dart';
+import 'package:stacktask_mobile/src/core/result/result_barrel.dart';
+import 'package:stacktask_mobile/src/core/services/file_service.dart';
+import 'package:stacktask_mobile/src/core/services/in_memory_cache.dart';
 import 'package:stacktask_mobile/src/core/services/stack_service.dart';
 import 'package:stacktask_mobile/src/core/services/task_group_service.dart';
 import 'package:stacktask_mobile/src/core/state/main_state.dart';
@@ -20,7 +25,11 @@ Future<Database> _createTestDatabase() async {
     CREATE TABLE IF NOT EXISTS ${DatabaseHelper.groupsTable} (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      wallpaper_uri TEXT,
+      blur_enabled INTEGER NOT NULL DEFAULT 0,
+      blur_strength REAL NOT NULL DEFAULT 10.0,
+      darkening REAL NOT NULL DEFAULT 0.35
     )
   ''');
   await db.insert(DatabaseHelper.groupsTable, {
@@ -669,4 +678,190 @@ void main() {
       });
     });
   });
+
+  group('StackViewModel wallpaper', () {
+    late StackViewModel viewModel;
+    late Database db;
+    late _FakeFileService fileService;
+    late StateService stateService;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      stateService = StateService(prefs);
+      stateService.register<MainState>(MainState.fromJson);
+
+      db = await _createTestDatabase();
+      final repository = StackRepository(database: db);
+      final groupRepository = GroupRepository(
+        database: db,
+        stackRepository: repository,
+      );
+      final noteRepository = NoteRepository(database: db);
+      fileService = _FakeFileService();
+      viewModel = StackViewModel(
+        repository: repository,
+        groupRepository: groupRepository,
+        noteRepository: noteRepository,
+        stateService: stateService,
+        fileService: fileService,
+        wallpaperCache: InMemoryCache(fileService: fileService),
+      );
+      await viewModel.bootstrap();
+    });
+
+    tearDown(() async {
+      await db.close();
+    });
+
+    test('saveGroupWallpaper stores settings and loads bytes', () async {
+      final groupId = viewModel.selectedGroupId!;
+      final ok = await viewModel.saveGroupWallpaper(
+        groupId: groupId,
+        newImageSourcePath: '/tmp/picked.png',
+        blurEnabled: true,
+        blurStrength: 12,
+        darkening: 0.5,
+      );
+      expect(ok, isTrue);
+      expect(viewModel.hasError, isFalse);
+
+      final group = viewModel.groups.firstWhere((g) => g.id == groupId);
+      expect(group.wallpaperUri, 'file:///documents/wallpaper-$groupId.png');
+      expect(group.blurEnabled, isTrue);
+      expect(group.blurStrength, 12);
+      expect(group.darkening, 0.5);
+      expect(viewModel.wallpaperBytes, fileService.pickedBytes);
+    });
+
+    test('settings-only update keeps the existing wallpaper', () async {
+      final groupId = viewModel.selectedGroupId!;
+      await viewModel.saveGroupWallpaper(
+        groupId: groupId,
+        newImageSourcePath: '/tmp/picked.png',
+        blurEnabled: false,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+
+      final ok = await viewModel.saveGroupWallpaper(
+        groupId: groupId,
+        blurEnabled: true,
+        blurStrength: 20,
+        darkening: 0.8,
+      );
+      expect(ok, isTrue);
+
+      final group = viewModel.groups.firstWhere((g) => g.id == groupId);
+      expect(group.wallpaperUri, 'file:///documents/wallpaper-$groupId.png');
+      expect(group.blurEnabled, isTrue);
+      expect(group.blurStrength, 20);
+      expect(group.darkening, 0.8);
+    });
+
+    test('removeImage clears uri, bytes and deletes the file', () async {
+      final groupId = viewModel.selectedGroupId!;
+      final saved = await viewModel.saveGroupWallpaper(
+        groupId: groupId,
+        newImageSourcePath: '/tmp/picked.png',
+        blurEnabled: true,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+      expect(saved, isTrue);
+
+      final ok = await viewModel.saveGroupWallpaper(
+        groupId: groupId,
+        removeImage: true,
+        blurEnabled: false,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+      expect(ok, isTrue);
+
+      final group = viewModel.groups.firstWhere((g) => g.id == groupId);
+      expect(group.wallpaperUri, isNull);
+      expect(viewModel.wallpaperBytes, isNull);
+      expect(
+        fileService.deleted,
+        contains('file:///documents/wallpaper-$groupId.png'),
+      );
+    });
+
+    test('wallpaper bytes are served from cache on reselect', () async {
+      final defaultId = viewModel.selectedGroupId!;
+      await viewModel.addGroup('Other');
+      final otherId = viewModel.selectedGroupId!;
+      await viewModel.saveGroupWallpaper(
+        groupId: otherId,
+        newImageSourcePath: '/tmp/picked.png',
+        blurEnabled: true,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+      expect(viewModel.wallpaperBytes, fileService.pickedBytes);
+
+      await viewModel.selectGroup(defaultId);
+      expect(viewModel.wallpaperBytes, isNull);
+
+      final readsBefore = fileService.readCount;
+      await viewModel.selectGroup(otherId);
+      expect(viewModel.wallpaperBytes, fileService.pickedBytes);
+      expect(fileService.readCount, readsBefore);
+    });
+
+    test('deleteGroupCascade removes the wallpaper file', () async {
+      await viewModel.addGroup('Doomed');
+      final doomedId = viewModel.selectedGroupId!;
+      await viewModel.saveGroupWallpaper(
+        groupId: doomedId,
+        newImageSourcePath: '/tmp/picked.png',
+        blurEnabled: false,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+
+      await viewModel.deleteGroupCascade(doomedId);
+      expect(
+        fileService.deleted,
+        contains('file:///documents/wallpaper-$doomedId.png'),
+      );
+    });
+  });
+}
+
+class _FakeFileService extends FileService {
+  static const _pickedContent = [7, 7, 7];
+
+  final Uint8List pickedBytes = Uint8List.fromList(_pickedContent);
+  final Map<String, Uint8List> files = {};
+  final List<String> deleted = [];
+  int readCount = 0;
+
+  @override
+  AsyncResult<Uint8List, ErrorCode> read(String uri) async {
+    readCount++;
+    final bytes = files[uri];
+    if (bytes == null) {
+      return Failure(ErrorCode.fromString(message: 'File not found: $uri'));
+    }
+    return Success(bytes);
+  }
+
+  @override
+  AsyncResult<String, ErrorCode> saveWallpaper({
+    required String groupId,
+    required String sourcePath,
+  }) async {
+    final uri = 'file:///documents/wallpaper-$groupId.png';
+    files[uri] = pickedBytes;
+    return Success(uri);
+  }
+
+  @override
+  AsyncResult<void, ErrorCode> delete(String uri) async {
+    deleted.add(uri);
+    files.remove(uri);
+    return const Success(null);
+  }
 }

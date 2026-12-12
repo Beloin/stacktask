@@ -15,7 +15,11 @@ Future<Database> _createTestDatabase() async {
     CREATE TABLE IF NOT EXISTS ${DatabaseHelper.groupsTable} (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL UNIQUE,
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      wallpaper_uri TEXT,
+      blur_enabled INTEGER NOT NULL DEFAULT 0,
+      blur_strength REAL NOT NULL DEFAULT 10.0,
+      darkening REAL NOT NULL DEFAULT 0.35
     )
   ''');
   await db.insert(DatabaseHelper.groupsTable, {
@@ -169,6 +173,83 @@ void main() {
         success: (_) {},
         failure: (error) => fail('Should not fail: $error'),
       );
+    });
+
+    test('updateWallpaper persists wallpaper settings', () async {
+      final addResult = await repository.addGroup('Work');
+      String id = '';
+      addResult.when(
+        success: (group) => id = group.id,
+        failure: (error) => fail('Should not fail: $error'),
+      );
+
+      final result = await repository.updateWallpaper(
+        id: id,
+        wallpaperUri: 'file:///documents/wallpaper-$id.png',
+        blurEnabled: true,
+        blurStrength: 18,
+        darkening: 0.5,
+      );
+      expect(result, isA<Success>());
+
+      final load = await repository.loadGroups();
+      load.when(
+        success: (groups) {
+          final group = groups.firstWhere((g) => g.id == id);
+          expect(group.wallpaperUri, 'file:///documents/wallpaper-$id.png');
+          expect(group.blurEnabled, isTrue);
+          expect(group.blurStrength, 18);
+          expect(group.darkening, 0.5);
+        },
+        failure: (error) => fail('Should not fail: $error'),
+      );
+    });
+
+    test('updateWallpaper can clear the wallpaper', () async {
+      final addResult = await repository.addGroup('Work');
+      String id = '';
+      addResult.when(
+        success: (group) => id = group.id,
+        failure: (error) => fail('Should not fail: $error'),
+      );
+
+      await repository.updateWallpaper(
+        id: id,
+        wallpaperUri: 'file:///documents/wallpaper-$id.png',
+        blurEnabled: true,
+        blurStrength: 18,
+        darkening: 0.5,
+      );
+
+      final result = await repository.updateWallpaper(
+        id: id,
+        wallpaperUri: null,
+        blurEnabled: false,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+      expect(result, isA<Success>());
+
+      final load = await repository.loadGroups();
+      load.when(
+        success: (groups) {
+          final group = groups.firstWhere((g) => g.id == id);
+          expect(group.wallpaperUri, isNull);
+          expect(group.blurEnabled, isFalse);
+        },
+        failure: (error) => fail('Should not fail: $error'),
+      );
+    });
+
+    test('updateWallpaper fails for unknown group', () async {
+      final result = await repository.updateWallpaper(
+        id: 'missing',
+        wallpaperUri: null,
+        blurEnabled: false,
+        blurStrength: 10,
+        darkening: 0.35,
+      );
+      expect(result, isA<Failure>());
     });
 
     test('taskCountByGroup returns map keyed by group_id', () async {

@@ -32,6 +32,12 @@ class TaskGroupService {
     _groups[i] = _groups[i].copyWith(name: name);
   }
 
+  void replace(TaskGroup group) {
+    final i = _groups.indexWhere((g) => g.id == group.id);
+    if (i < 0) return;
+    _groups[i] = group;
+  }
+
   void remove(String id) {
     _groups.removeWhere((g) => g.id == id);
   }

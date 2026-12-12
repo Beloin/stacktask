@@ -8,6 +8,7 @@ import 'package:stacktask_mobile/src/ui/widgets/delete_group_confirmation_dialog
 import 'package:stacktask_mobile/src/ui/widgets/group_actions_sheet.dart';
 import 'package:stacktask_mobile/src/ui/widgets/group_tab_widget.dart';
 import 'package:stacktask_mobile/src/ui/widgets/new_group_sheet.dart';
+import 'package:stacktask_mobile/src/ui/widgets/wallpaper_editor_sheet.dart';
 
 class GroupsDrawer extends StatelessWidget {
   const GroupsDrawer({super.key});
@@ -103,6 +104,7 @@ class GroupsDrawer extends StatelessWidget {
       builder: (_) => GroupActionsSheet(
         canDelete: group.id != TaskGroup.defaultId,
         onRename: (name) => vm.renameGroup(group.id, name),
+        onWallpaper: () => _showWallpaperEditor(context, vm, group),
         onDelete: () async {
           final confirmed = await DeleteGroupConfirmationDialog.show(
             context,
@@ -113,6 +115,23 @@ class GroupsDrawer extends StatelessWidget {
           await vm.deleteGroupCascade(group.id);
           if (context.mounted) Navigator.of(context).pop();
         },
+      ),
+    );
+  }
+
+  void _showWallpaperEditor(
+    BuildContext context,
+    StackViewModel vm,
+    TaskGroup group,
+  ) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.modalBackground,
+      builder: (_) => WallpaperEditorSheet(
+        group: group,
+        previewLoader: vm.wallpaperPreview,
+        onSave: vm.saveGroupWallpaper,
       ),
     );
   }

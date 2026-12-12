@@ -6,7 +6,7 @@ import 'package:stacktask_mobile/src/core/models/task_group.dart';
 
 class DatabaseHelper {
   static const _dbName = 'stacktasks.db';
-  static const _dbVersion = 6;
+  static const _dbVersion = 7;
 
   static const tasksTable = 'tasks';
   static const changesTable = 'task_changes';
@@ -19,6 +19,7 @@ class DatabaseHelper {
     V4AddStatusToTasks(),
     V5AddNotes(),
     V6AddNotePosition(),
+    V7AddGroupWallpaper(),
   ];
 
   DatabaseHelper._();
@@ -62,7 +63,11 @@ class DatabaseHelper {
       CREATE TABLE $groupsTable (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL UNIQUE,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        wallpaper_uri TEXT,
+        blur_enabled INTEGER NOT NULL DEFAULT 0,
+        blur_strength REAL NOT NULL DEFAULT 10.0,
+        darkening REAL NOT NULL DEFAULT 0.35
       )
     ''');
 
