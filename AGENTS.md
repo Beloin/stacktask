@@ -12,8 +12,22 @@ before touching the codebase.
 - `result/` → `Result<S, E>` pattern (sealed) — never throw across layer
   boundaries, return `Failure(ErrorCode(...))` instead.
 - SQLite via `sqflite_common_ffi` (tests) and `sqflite` (runtime). Schema
-  in `DatabaseHelper`; repo mutations append to `task_changes` so a
-  future sync layer can replay.
+  in `DatabaseHelper` (version 7; migrations v2–v7, one file per
+  migration). Card mutations append to `task_changes` so a future sync
+  layer can replay; group and note mutations are not logged.
+- Tasks belong to groups (`task_groups` table, seeded with a Default
+  group; `tasks.group_id`). Notes are group-scoped (`notes` table).
+- `StateService` (SharedPreferences, `core/state/`) persists
+  `MainState` — the last selected group id, restored on startup.
+- Group wallpapers: `task_groups.wallpaper_uri` (full URI; `file://`
+  today, `https://` when cloud lands) + `blur_enabled`, `blur_strength`
+  (0–25), `darkening` (0–0.9 scrim). `FileService` parses the scheme and
+  reads/copies/deletes files; `InMemoryCache` (URI-keyed, 30-day expiry)
+  fronts it and serves `Uint8List` to the ViewModel. Rendering
+  (`_WallpaperLayer`: 1.15 overscan, 0.3 parallax, black scrim,
+  `ImageFiltered` blur) lives in `stack_screen.dart`; the scroll feed is
+  `CardStackWidget2.scrollOffsetNotifier`. Wallpaper mutations are group
+  mutations — not change-logged.
 
 ## Layer rules
 
@@ -75,8 +89,10 @@ to check whether a card should fade to 0.4.
 
 ## Gestures (current)
 
-- Front card (index 0): horizontal drag → swipe left/right; vertical
-  drag down → cycle to end. Long-press → enter selection mode.
+- Stack scrolling is custom (no `ScrollController`/`ListView`):
+  `_scrollOffset` in `card_stack_widget2.dart`, 40px slots, rest at
+  offset 0. Fling jumps at most 4 slots (velocity-scaled); releases
+  below the fling threshold snap to the nearest slot.
 - Background cards: long-press → enter selection mode. Tap is
   reserved for the Add Task modal, not for cards.
 - Selection mode: drag up/down to reorder; release to commit (calls
@@ -95,7 +111,8 @@ front-card getter) is unrelated; keep it.
 ## Tests
 
 - Tests live in `stacktask_mobile/test/`, mirroring `lib/src/`.
-- 72 tests currently pass. Run with `flutter test`.
+- Run with `flutter test`. Migration tests for v2–v7 live in
+  `test/src/core/database/database_migration_test.dart`.
 - Test helper `_createTestDatabase()` in
   `test/src/ui/view_models/stack_view_model_test.dart` uses
   `databaseFactoryFfi.openDatabase(inMemoryDatabasePath)` with raw SQL

@@ -11,6 +11,8 @@ import 'package:stacktask_mobile/src/core/repositories/group_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/note_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/stack_repository.dart';
 import 'package:stacktask_mobile/src/core/result/result_barrel.dart';
+import 'package:stacktask_mobile/src/core/services/file_service.dart';
+import 'package:stacktask_mobile/src/core/services/in_memory_cache.dart';
 import 'package:stacktask_mobile/src/core/services/note_service.dart';
 import 'package:stacktask_mobile/src/core/services/stack_service.dart';
 import 'package:stacktask_mobile/src/core/services/task_group_service.dart';
@@ -29,11 +31,14 @@ class StackViewModel extends ChangeNotifier {
   final NoteService _noteService;
   final NoteRepository _noteRepository;
   final StateService _stateService;
+  final FileService _fileService;
+  final InMemoryCache _wallpaperCache;
   final Uuid _uuid;
 
   bool _isModalOpen = false;
   bool _isLoading = false;
   ErrorCode? _lastError;
+  Uint8List? _wallpaperBytes;
 
   String? _selectedGroupId;
   Map<String, int> _groupTaskCounts = const {};
@@ -54,6 +59,8 @@ class StackViewModel extends ChangeNotifier {
     StackService? service,
     TaskGroupService? groupService,
     NoteService? noteService,
+    FileService? fileService,
+    InMemoryCache? wallpaperCache,
     Uuid? uuid,
     String? initialSelectedGroupId,
     String? initialArchiveGroupFilter,
@@ -64,6 +71,9 @@ class StackViewModel extends ChangeNotifier {
         _stateService = stateService,
         _groupService = groupService ?? TaskGroupService(),
         _noteService = noteService ?? NoteService(),
+        _fileService = fileService ?? const FileService(),
+        _wallpaperCache = wallpaperCache ??
+            InMemoryCache(fileService: fileService ?? const FileService()),
         _uuid = uuid ?? const Uuid(),
         _selectedGroupId = initialSelectedGroupId,
         _archiveGroupFilter = initialArchiveGroupFilter;
@@ -81,6 +91,7 @@ class StackViewModel extends ChangeNotifier {
   int get groupCount => _groupService.count;
   Map<String, int> get groupTaskCounts => _groupTaskCounts;
   String? get selectedGroupId => _selectedGroupId;
+  Uint8List? get wallpaperBytes => _wallpaperBytes;
 
   List<Note> get notes => _noteService.all;
   int get notesCount => _noteService.count;
@@ -133,6 +144,7 @@ class StackViewModel extends ChangeNotifier {
         }
         await _refreshGroupCounts();
         await _persistMainState();
+        await _loadWallpaper();
         notifyListeners();
       case Failure(:final error):
         _lastError = error;
@@ -155,6 +167,102 @@ class StackViewModel extends ChangeNotifier {
     final statusResult = await _repository.countByStatus();
     if (statusResult case Success(:final value)) {
       _statusCounts = value;
+    }
+  }
+
+  Future<void> _loadWallpaper() async {
+    final uri = selectedGroup()?.wallpaperUri;
+    if (uri == null) {
+      _wallpaperBytes = null;
+      return;
+    }
+    final result = await _wallpaperCache.fetch(uri);
+    switch (result) {
+      case Success(:final value):
+        _wallpaperBytes = value;
+      case Failure(:final error):
+        _lastError = error;
+        _wallpaperBytes = null;
+    }
+  }
+
+  Future<Uint8List?> wallpaperPreview(TaskGroup group) async {
+    final uri = group.wallpaperUri;
+    if (uri == null) return null;
+    final result = await _wallpaperCache.fetch(uri);
+    return switch (result) {
+      Success(:final value) => value,
+      Failure() => null,
+    };
+  }
+
+  Future<bool> saveGroupWallpaper({
+    required String groupId,
+    String? newImageSourcePath,
+    bool removeImage = false,
+    required bool blurEnabled,
+    required double blurStrength,
+    required double darkening,
+  }) async {
+    final group = _groupService.byId(groupId);
+    if (group == null) {
+      _lastError = ErrorCode.fromString(message: 'Group not found');
+      notifyListeners();
+      return false;
+    }
+
+    String? newUri;
+    if (newImageSourcePath != null) {
+      final saved = await _fileService.saveWallpaper(
+        groupId: groupId,
+        sourcePath: newImageSourcePath,
+      );
+      switch (saved) {
+        case Success(:final value):
+          newUri = value;
+        case Failure(:final error):
+          _lastError = error;
+          notifyListeners();
+          return false;
+      }
+    }
+
+    final oldUri = group.wallpaperUri;
+    final targetUri = removeImage ? null : (newUri ?? oldUri);
+
+    final result = await _groupRepository.updateWallpaper(
+      id: groupId,
+      wallpaperUri: targetUri,
+      blurEnabled: blurEnabled,
+      blurStrength: blurStrength,
+      darkening: darkening,
+    );
+    switch (result) {
+      case Success():
+        _groupService.replace(
+          group.copyWith(
+            wallpaperUri: targetUri,
+            blurEnabled: blurEnabled,
+            blurStrength: blurStrength,
+            darkening: darkening,
+          ),
+        );
+        if (oldUri != null && oldUri != targetUri) {
+          _wallpaperCache.invalidate(oldUri);
+          await _fileService.delete(oldUri);
+        }
+        if (targetUri != null) {
+          _wallpaperCache.invalidate(targetUri);
+        }
+        if (groupId == _selectedGroupId) {
+          await _loadWallpaper();
+        }
+        notifyListeners();
+        return true;
+      case Failure(:final error):
+        _lastError = error;
+        notifyListeners();
+        return false;
     }
   }
 
@@ -255,6 +363,7 @@ class StackViewModel extends ChangeNotifier {
     }
     _selectedGroupId = groupId;
     await _persistMainState();
+    await _loadWallpaper();
     notifyListeners();
     await loadCards();
     await loadNotes();
@@ -351,12 +460,17 @@ class StackViewModel extends ChangeNotifier {
 
   Future<int?> deleteGroupCascade(String id) async {
     final wasSelected = _selectedGroupId == id;
+    final oldWallpaperUri = _groupService.byId(id)?.wallpaperUri;
     final result = await _groupRepository.deleteGroupCascade(id);
     switch (result) {
       case Success(:final value):
         _groupService.remove(id);
         _groupTaskCounts = {..._groupTaskCounts}..remove(id);
         await _noteRepository.deleteNotesByGroup(id);
+        if (oldWallpaperUri != null) {
+          _wallpaperCache.invalidate(oldWallpaperUri);
+          await _fileService.delete(oldWallpaperUri);
+        }
         if (wasSelected) {
           final fallback = _groupService.all.isNotEmpty
               ? _groupService.all.first.id
@@ -369,6 +483,7 @@ class StackViewModel extends ChangeNotifier {
         if (wasSelected) {
           await loadCards();
           await loadNotes();
+          await _loadWallpaper();
         }
         return value;
       case Failure(:final error):

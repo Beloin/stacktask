@@ -5,12 +5,14 @@ class GroupActionsSheet extends StatelessWidget {
   final bool canDelete;
   final ValueChanged<String> onRename;
   final VoidCallback onDelete;
+  final VoidCallback onWallpaper;
 
   const GroupActionsSheet({
     super.key,
     required this.canDelete,
     required this.onRename,
     required this.onDelete,
+    required this.onWallpaper,
   });
 
   @override
@@ -59,6 +61,23 @@ class GroupActionsSheet extends StatelessWidget {
               ).then((value) {
                 if (value != null && value.isNotEmpty) onRename(value);
               });
+            },
+          ),
+          ListTile(
+            leading: const Icon(
+              Icons.image_outlined,
+              color: Colors.white,
+            ),
+            title: const Text(
+              'Wallpaper',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              onWallpaper();
             },
           ),
           if (canDelete)

@@ -18,7 +18,11 @@ void main() {
         CREATE TABLE ${DatabaseHelper.groupsTable} (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL UNIQUE,
-          created_at TEXT NOT NULL
+          created_at TEXT NOT NULL,
+          wallpaper_uri TEXT,
+          blur_enabled INTEGER NOT NULL DEFAULT 0,
+          blur_strength REAL NOT NULL DEFAULT 10.0,
+          darkening REAL NOT NULL DEFAULT 0.35
         )
       ''');
       await db.insert(DatabaseHelper.groupsTable, {
@@ -88,6 +92,7 @@ void main() {
       final columnNames = result.map((row) => row['name'] as String).toList();
       expect(columnNames, containsAll([
         'id', 'name', 'created_at',
+        'wallpaper_uri', 'blur_enabled', 'blur_strength', 'darkening',
       ]));
     });
 
