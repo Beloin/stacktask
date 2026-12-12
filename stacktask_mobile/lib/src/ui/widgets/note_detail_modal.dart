@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:stacktask_mobile/src/core/models/note.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
+import 'package:stacktask_mobile/src/ui/widgets/markdown_view.dart';
 
 class NoteDetailModal extends StatelessWidget {
   final Note note;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onDismiss;
+  final VoidCallback? onExpandDescription;
 
   const NoteDetailModal({
     super.key,
@@ -14,6 +16,7 @@ class NoteDetailModal extends StatelessWidget {
     this.onEdit,
     this.onDelete,
     this.onDismiss,
+    this.onExpandDescription,
   });
 
   @override
@@ -56,25 +59,32 @@ class NoteDetailModal extends StatelessWidget {
                   ),
                   if (note.description.isNotEmpty) ...[
                     const SizedBox(height: 18),
-                    const Text(
-                      'DESCRIPTION',
-                      style: TextStyle(
-                        color: AppColors.textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
-                      ),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'DESCRIPTION',
+                            style: TextStyle(
+                              color: AppColors.textMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.5,
+                            ),
+                          ),
+                        ),
+                        if (onExpandDescription != null)
+                          IconButton(
+                            onPressed: onExpandDescription,
+                            icon: const Icon(
+                              Icons.open_in_full,
+                              size: 18,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      note.description,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                      ),
-                    ),
+                    MarkdownView(data: note.description),
                   ],
                 ],
               ),
