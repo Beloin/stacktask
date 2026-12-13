@@ -90,9 +90,8 @@ to check whether a card should fade to 0.4.
 ## Gestures (current)
 
 - Stack scrolling is custom (no `ScrollController`/`ListView`):
-  `_scrollOffset` in `card_stack_widget2.dart`, 40px slots, rest at
-  offset 0. Fling jumps at most 4 slots (velocity-scaled); releases
-  below the fling threshold snap to the nearest slot.
+  `_scrollOffset` in `card_stack_widget2.dart`, 40px slots, fling via
+  `ClampingScrollSimulation` then snap to nearest slot, rest at offset 0.
 - Background cards: long-press → enter selection mode. Tap is
   reserved for the Add Task modal, not for cards.
 - Selection mode: drag up/down to reorder; release to commit (calls

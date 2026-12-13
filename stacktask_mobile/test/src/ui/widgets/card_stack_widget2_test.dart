@@ -13,6 +13,7 @@ void main() {
       createdAt: DateTime(2025, 1, 1),
     ),
   );
+  final maxScroll = (cards.length - 1) * 40.0;
 
   Future<void> pumpStack(WidgetTester tester, ValueNotifier<double> scroll) {
     return tester.pumpWidget(
@@ -31,7 +32,8 @@ void main() {
     );
   }
 
-  testWidgets('fling travel is capped at five slots', (tester) async {
+  testWidgets('strong fling reaches the last card and stays slot-aligned',
+      (tester) async {
     final scroll = ValueNotifier<double>(0);
     await pumpStack(tester, scroll);
 
@@ -42,22 +44,25 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(scroll.value, closeTo(5 * 40.0, 0.001));
+    expect(scroll.value, closeTo(maxScroll, 0.001));
     scroll.dispose();
   });
 
-  testWidgets('moderate fling travels a bounded slot count', (tester) async {
+  testWidgets('moderate fling ends slot-aligned within the stack',
+      (tester) async {
     final scroll = ValueNotifier<double>(0);
     await pumpStack(tester, scroll);
 
     await tester.fling(
       find.byType(CardStackWidget2),
       const Offset(0, 60),
-      500,
+      1000,
     );
     await tester.pumpAndSettle();
 
-    expect(scroll.value, closeTo(4 * 40.0, 0.001));
+    expect(scroll.value % 40.0, closeTo(0.0, 0.001));
+    expect(scroll.value, greaterThanOrEqualTo(0.0));
+    expect(scroll.value, lessThanOrEqualTo(maxScroll));
     scroll.dispose();
   });
 
@@ -76,7 +81,7 @@ void main() {
     scroll.dispose();
   });
 
-  testWidgets('fling up scrolls back toward the front card', (tester) async {
+  testWidgets('fling up returns to rest from the end', (tester) async {
     final scroll = ValueNotifier<double>(0);
     await pumpStack(tester, scroll);
 
@@ -86,7 +91,7 @@ void main() {
       9000,
     );
     await tester.pumpAndSettle();
-    expect(scroll.value, closeTo(5 * 40.0, 0.001));
+    expect(scroll.value, closeTo(maxScroll, 0.001));
 
     await tester.fling(
       find.byType(CardStackWidget2),
@@ -99,19 +104,49 @@ void main() {
     scroll.dispose();
   });
 
-  testWidgets('fling is clamped to the last card', (tester) async {
+  testWidgets('strong upward fling returns to rest from mid-stack',
+      (tester) async {
+    final deepCards = List.generate(
+      30,
+      (i) => TaskCard(
+        id: 'd-$i',
+        title: 'Deep $i',
+        tag: 'dev',
+        createdAt: DateTime(2025, 1, 1),
+      ),
+    );
     final scroll = ValueNotifier<double>(0);
-    await pumpStack(tester, scroll);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 600,
+            width: 400,
+            child: CardStackWidget2(
+              cards: deepCards,
+              scrollOffsetNotifier: scroll,
+            ),
+          ),
+        ),
+      ),
+    );
 
     await tester.fling(
       find.byType(CardStackWidget2),
-      const Offset(0, 900),
+      const Offset(0, 420),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(scroll.value, closeTo(15 * 40.0, 0.001));
+
+    await tester.fling(
+      find.byType(CardStackWidget2),
+      const Offset(0, -60),
       9000,
     );
     await tester.pumpAndSettle();
 
-    final maxScroll = (cards.length - 1) * 40.0;
-    expect(scroll.value, closeTo(maxScroll, 0.001));
+    expect(scroll.value, closeTo(0.0, 0.001));
     scroll.dispose();
   });
 }
