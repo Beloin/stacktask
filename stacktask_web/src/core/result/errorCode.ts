@@ -3,6 +3,8 @@ export type ErrorCode =
   | { code: 'not_found'; message: string }
   | { code: 'validation'; message: string }
   | { code: 'conflict'; message: string }
+  | { code: 'auth_error'; message: string; status?: number }
+  | { code: 'network_error'; message: string; status?: number }
   | { code: 'unknown'; message: string };
 
 export function dbError(message: string): ErrorCode {
@@ -13,4 +15,10 @@ export function notFound(message: string): ErrorCode {
 }
 export function validation(message: string): ErrorCode {
   return { code: 'validation', message };
+}
+export function authError(message: string, status?: number): ErrorCode {
+  return { code: 'auth_error', message, status };
+}
+export function networkError(message: string, status?: number): ErrorCode {
+  return { code: 'network_error', message, status };
 }

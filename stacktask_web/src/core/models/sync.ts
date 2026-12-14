@@ -40,3 +40,86 @@ export interface WallpaperBlob {
   mime: string;
   updated_at: string;
 }
+
+export interface TaskWire {
+  id: string;
+  group_id?: string;
+  title: string;
+  description: string;
+  tag: string;
+  time_estimate: string | null;
+  priority: number;
+  status: 'doing' | 'done' | 'ignored';
+  position: number;
+  created_at: string;
+}
+
+export interface NoteWire {
+  id: string;
+  group_id?: string;
+  title: string;
+  content: string;
+  position: number;
+  created_at: string;
+}
+
+export interface SyncTasksSection<TTask = TaskWire> {
+  added?: TTask[];
+  updated?: TTask[];
+  deleted?: string[];
+}
+
+export interface SyncNotesSection<TNote = NoteWire> {
+  added?: TNote[];
+  updated?: TNote[];
+  deleted?: string[];
+}
+
+export interface SyncOrder {
+  task_ids: string[];
+  note_ids: string[];
+}
+
+export interface SyncRequest {
+  request_id: string;
+  version: number;
+  tasks?: SyncTasksSection;
+  notes?: SyncNotesSection;
+  order?: SyncOrder;
+}
+
+export type SyncConflictKind = 'task' | 'note' | 'order';
+export type SyncConflictReason = 'concurrent_edit' | 'deleted' | 'recreated' | 'reorder';
+
+export interface SyncConflict {
+  kind: SyncConflictKind;
+  id: string;
+  reason: SyncConflictReason;
+  server?: TaskWire | NoteWire | SyncOrder | Record<string, unknown> | null;
+}
+
+export interface SyncResponse {
+  version: number;
+  tasks?: SyncTasksSection;
+  notes?: SyncNotesSection;
+  order?: SyncOrder;
+  conflicts?: SyncConflict[];
+}
+
+export interface GroupWire {
+  id: string;
+  name: string;
+  created_at?: string;
+}
+
+export interface AuthUser {
+  id: string;
+  email?: string;
+  name?: string;
+}
+
+export interface AuthTokensResponse {
+  access_token: string;
+  refresh_token: string;
+  user?: AuthUser;
+}
