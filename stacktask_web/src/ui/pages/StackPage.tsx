@@ -5,6 +5,8 @@ import { DEFAULT_GROUP_ID } from '../../core/models';
 import { Modal } from '../components/Modal';
 import { useCardStack } from '../hooks/useCardStack';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { useAuthUiStore } from '../store/authStore';
 
 function TaskForm(props: {
   initial?: Partial<TaskCard>;
@@ -51,6 +53,7 @@ function NoteForm(props: { initial?: Partial<Note>; submitLabel: string; onSubmi
 
 export function StackPage() {
   const s = useAppStore();
+  const auth = useAuthUiStore();
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<TaskCard | null>(null);
   const [detail, setDetail] = useState<TaskCard | null>(null);
@@ -62,11 +65,16 @@ export function StackPage() {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [showWallpaper, setShowWallpaper] = useState(false);
+  const [showConflicts, setShowConflicts] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const archiveRef = useRef<HTMLElement>(null);
   const wide = useWideLayout();
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => auth.init(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (auth.sync.lastSyncedAt) void s.refresh();
+  }, [auth.sync.lastSyncedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (wide) {
@@ -118,8 +126,17 @@ export function StackPage() {
           <div className="flex items-center gap-2 flex-wrap justify-end">
             <button className="btn-secondary" onClick={() => archiveRef.current?.scrollIntoView({ behavior: 'smooth' })}>Archive</button>
             <button className="btn-secondary" onClick={() => setShowWallpaper(true)}>Wallpaper</button>
-            <span className="pill">{s.syncHint}</span>
-            <button className="btn-secondary" disabled title="Sign in to sync (optional)">Sign in to sync (optional)</button>
+            <span className="pill" title={auth.sync.message}>{auth.signedIn ? (auth.userLabel ? `Signed in: ${auth.userLabel}` : 'Signed in') : 'Local only'}</span>
+            <span className="pill" aria-live="polite">{auth.sync.status}: {auth.sync.message}</span>
+            {auth.sync.conflicts.length > 0 && <button className="btn-secondary" onClick={() => setShowConflicts(true)}>Conflicts ({auth.sync.conflicts.length})</button>}
+            {auth.signedIn ? (
+              <>
+                <button className="btn-secondary" onClick={() => { void auth.syncNow().then((r) => { if (r.ok) void s.refresh(); else void s.refresh(); }); }} disabled={auth.sync.status === 'syncing'}>Sync now</button>
+                <button className="btn-secondary" onClick={() => { void auth.logout(); }}>Sign out</button>
+              </>
+            ) : (
+              <GoogleSignInButton onCredential={(token) => { void auth.loginWithGoogleIdToken(token).then((r) => { if (r.ok) void s.refresh(); }); }} disabledReason="Set VITE_GOOGLE_CLIENT_ID to enable sign-in" />
+            )}
             <button className="btn-secondary wide:hidden" onClick={() => setNotesOpen(true)} aria-label="Open notes">Notes</button>
           </div>
         </header>
@@ -128,6 +145,16 @@ export function StackPage() {
           <div className="mx-4 mt-4 panel border-red-500/40 text-red-200 flex justify-between gap-4">
             <span>{s.error}</span>
             <button className="text-muted" onClick={s.clearError}>dismiss</button>
+          </div>
+        )}
+        {!s.error && auth.sync.status === 'failed' && (
+          <div className="mx-4 mt-4 panel border-red-500/40 text-red-200 flex justify-between gap-4">
+            <span>Sync failed: {auth.sync.message}</span>
+          </div>
+        )}
+        {auth.sync.status === 'local_only' && (
+          <div className="mx-4 mt-4 panel border-amber-500/40 text-amber-100">
+            <span>{auth.sync.message}</span>
           </div>
         )}
 
@@ -334,6 +361,29 @@ export function StackPage() {
               <input type="range" min={0} max={25} step={1} value={selectedGroup.blur_strength} disabled={!selectedGroup.blur_enabled} onChange={(e) => void s.updateWallpaperSettings({ blurEnabled: selectedGroup.blur_enabled, blurStrength: Number(e.target.value), darkening: selectedGroup.darkening })} />
             </label>
             {s.wallpaperObjectUrl && <img src={s.wallpaperObjectUrl} alt="Wallpaper preview" className="rounded-xl border border-border max-h-56 object-cover w-full" />}
+          </div>
+        </Modal>
+      )}
+
+      {showConflicts && (
+        <Modal title="Sync conflicts" onClose={() => setShowConflicts(false)} wide>
+          <div className="space-y-3">
+            <p className="text-sm text-muted">Conflicts keep local data safe. Choose per item: keep local (push on next sync) or keep server.</p>
+            {auth.sync.conflicts.length === 0 && <div className="text-sm text-muted">No conflicts.</div>}
+            {auth.sync.conflicts.map((c) => (
+              <div key={`${c.kind}:${c.id}`} className="border border-border rounded-lg p-3 space-y-2 bg-panel2/50">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="font-medium">{c.kind} conflict</div>
+                  <div className="text-xs text-muted">{c.reason}</div>
+                </div>
+                <div className="text-xs text-muted break-all">id: {c.id}</div>
+                {c.server != null && <pre className="text-xs text-muted whitespace-pre-wrap overflow-auto max-h-40 border border-border rounded p-2">{JSON.stringify(c.server, null, 2)}</pre>}
+                <div className="flex gap-2 justify-end">
+                  <button className="btn-secondary text-xs" onClick={() => { void auth.resolveConflict(c, true).then(() => void s.refresh()); }}>Keep local</button>
+                  <button className="btn text-xs" onClick={() => { void auth.resolveConflict(c, false).then(() => void s.refresh()); }}>Keep server</button>
+                </div>
+              </div>
+            ))}
           </div>
         </Modal>
       )}
