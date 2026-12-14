@@ -4,16 +4,20 @@ import { groupRepository } from '../repositories/groupRepository';
 import { syncRepository } from '../repositories/syncRepository';
 import { authStore } from '../auth/authStore';
 import { createSyncClient, SyncClient } from './syncClient';
+import { getTabCoordinator } from './tabCoordinator';
 import { ok, err, authError, type Result, type ErrorCode } from '../result';
 import { DEFAULT_GROUP_ID, DEFAULT_GROUP_NAME, type TaskCard, type Note, type TaskGroup, type SyncChange, type SyncRequest, type SyncResponse, type SyncConflict, type TaskWire, type NoteWire } from '../models';
 
-export type SyncStatus = 'signed_out' | 'idle' | 'syncing' | 'synced' | 'failed' | 'local_only';
+export type SyncStatus = 'signed_out' | 'idle' | 'syncing' | 'synced' | 'failed' | 'local_only' | 'offline' | 'retrying';
 
 export interface SyncState {
   status: SyncStatus;
   message: string;
   conflicts: SyncConflict[];
   lastSyncedAt: string | null;
+  isLeader: boolean;
+  online: boolean;
+  pendingRetryAt: string | null;
 }
 
 function sameOrder(a: string[], b: string[]) {
@@ -101,14 +105,104 @@ export function foldNoteChanges(changes: SyncChange[]): { added: NoteWire[]; upd
   return { added, updated, deleted };
 }
 
+export interface SyncServiceOptions {
+  client?: SyncClient;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  isOnline?: () => boolean;
+  maxRetries?: number;
+  baseRetryMs?: number;
+  maxRetryMs?: number;
+  onDataApplied?: () => void;
+}
+
 export class SyncService {
-  private state: SyncState = { status: 'signed_out', message: 'Sign in to sync (optional)', conflicts: [], lastSyncedAt: null };
+  private state: SyncState = { status: 'signed_out', message: 'Sign in to sync (optional)', conflicts: [], lastSyncedAt: null, isLeader: true, online: true, pendingRetryAt: null };
   private listeners = new Set<() => void>();
-  constructor(private readonly client: SyncClient = createSyncClient()) {}
+  private readonly client: SyncClient;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly isOnline: () => boolean;
+  private readonly maxRetries: number;
+  private readonly baseRetryMs: number;
+  private readonly maxRetryMs: number;
+  private readonly onDataApplied?: () => void;
+  private syncPromise: Promise<Result<void, ErrorCode>> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryAttempt = 0;
+  private pendingRetry = false;
+
+  constructor(options: SyncServiceOptions | SyncClient = {}) {
+    const opts: SyncServiceOptions = options instanceof SyncClient ? { client: options } : options;
+    this.client = opts.client ?? createSyncClient();
+    this.now = opts.now ?? (() => Date.now());
+    this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.isOnline = opts.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+    this.maxRetries = opts.maxRetries ?? 4;
+    this.baseRetryMs = opts.baseRetryMs ?? 500;
+    this.maxRetryMs = opts.maxRetryMs ?? 8000;
+    this.onDataApplied = opts.onDataApplied;
+    this.state.online = this.isOnline();
+  }
 
   getState() { return this.state; }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   private setState(patch: Partial<SyncState>) { this.state = { ...this.state, ...patch }; for (const l of this.listeners) l(); }
+
+  setLeader(isLeader: boolean) {
+    this.setState({ isLeader, message: isLeader ? this.state.message : (authStore.isSignedIn() ? 'Follower tab. Leader handles sync.' : this.state.message) });
+  }
+
+  handleOnline() {
+    this.setState({ online: true });
+    if (!authStore.isSignedIn()) return;
+    if (!this.state.isLeader) {
+      this.setState({ message: 'Online. Leader tab will sync.' });
+      return;
+    }
+    this.setState({ status: 'syncing', message: 'Online. Syncing...' });
+    void this.syncAll();
+  }
+
+  handleOffline() {
+    this.clearRetryTimer();
+    this.pendingRetry = false;
+    this.setState({ online: false, pendingRetryAt: null, status: authStore.isSignedIn() ? 'offline' : 'signed_out', message: authStore.isSignedIn() ? 'Offline. Changes saved locally. Will retry when online.' : 'Offline. Local-only mode.' });
+  }
+
+  notifyDataChanged() {
+    getTabCoordinator().notifyDataChanged();
+  }
+
+  private clearRetryTimer() {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+  }
+
+  private scheduleRetry(reason: string) {
+    if (!authStore.isSignedIn() || !this.state.isLeader) return;
+    if (!this.isOnline()) {
+      this.setState({ status: 'offline', online: false, pendingRetryAt: null, message: 'Offline. Changes saved locally. Will retry when online.' });
+      return;
+    }
+    if (this.retryAttempt >= this.maxRetries) {
+      this.pendingRetry = false;
+      this.setState({ status: 'failed', pendingRetryAt: null, message: `${reason} Retry limit reached. Use Sync now.` });
+      return;
+    }
+    const delay = Math.min(this.maxRetryMs, this.baseRetryMs * (2 ** this.retryAttempt));
+    this.retryAttempt += 1;
+    const pendingRetryAt = new Date(this.now() + delay).toISOString();
+    this.pendingRetry = true;
+    this.setState({ status: 'retrying', pendingRetryAt, message: `${reason} Retrying in ${Math.ceil(delay / 1000)}s.` });
+    this.clearRetryTimer();
+    const run = () => {
+      this.retryTimer = null;
+      this.pendingRetry = false;
+      void this.syncAll();
+    };
+    // Use timer so real/browser and fake-timer tests both observe retry.
+    this.retryTimer = setTimeout(run, delay);
+  }
 
   private async authorized<T>(fn: (token: string) => Promise<Result<T, ErrorCode>>): Promise<Result<T, ErrorCode>> {
     const token = await this.ensureAccessToken();
@@ -147,6 +241,10 @@ export class SyncService {
       return res;
     }
     authStore.setSession(res.value);
+    if (!this.state.isLeader) {
+      this.setState({ status: 'idle', message: 'Signed in. Leader tab will sync.' });
+      return ok(undefined);
+    }
     this.setState({ status: 'syncing', message: 'Reconciling groups...' });
     const rec = await this.reconcileGroups();
     if (!rec.ok) {
@@ -176,7 +274,10 @@ export class SyncService {
     const refreshToken = authStore.getRefreshToken();
     if (refreshToken) await this.client.logout(refreshToken);
     authStore.clearSession();
-    this.setState({ status: 'signed_out', message: 'Signed out. Local data kept.', conflicts: [] });
+    this.clearRetryTimer();
+    this.pendingRetry = false;
+    this.retryAttempt = 0;
+    this.setState({ status: 'signed_out', message: 'Signed out. Local data kept.', conflicts: [], pendingRetryAt: null });
   }
 
   async reconcileGroups(): Promise<Result<{ unmappedLocal: TaskGroup[]; mapping: Record<string, string> }, ErrorCode>> {
@@ -254,22 +355,56 @@ export class SyncService {
       this.setState({ status: 'signed_out', message: 'Sign in to sync (optional)' });
       return ok(undefined);
     }
-    this.setState({ status: 'syncing', message: 'Syncing...' });
-    const groups = await groupRepository.list();
-    if (!groups.ok) { this.setState({ status: 'failed', message: groups.error.message }); return groups; }
-    for (const group of groups.value) {
-      const r = await this.syncGroup(group.id);
-      if (!r.ok) {
-        if (r.error.code === 'auth_error') {
-          this.setState({ status: 'local_only', message: 'Signed out (session expired). Local data kept.' });
-          return ok(undefined);
-        }
-        this.setState({ status: 'failed', message: r.error.message });
-        return r;
-      }
+    if (!this.state.isLeader) {
+      this.setState({ status: 'idle', message: 'Follower tab. Leader handles sync.' });
+      return ok(undefined);
     }
-    this.setState({ status: 'synced', message: 'Synced', lastSyncedAt: new Date().toISOString() });
-    return ok(undefined);
+    if (!this.isOnline()) {
+      this.setState({ status: 'offline', online: false, message: 'Offline. Changes saved locally. Will retry when online.', pendingRetryAt: null });
+      return err({ code: 'network_error', message: 'Offline' });
+    }
+    if (this.syncPromise) return this.syncPromise;
+
+    this.syncPromise = (async () => {
+      this.setState({ status: 'syncing', online: true, message: this.retryAttempt > 0 ? `Syncing (retry ${this.retryAttempt}/${this.maxRetries})...` : 'Syncing...', pendingRetryAt: null });
+      const groups = await groupRepository.list();
+      if (!groups.ok) { this.handleSyncFailure(groups.error); return groups; }
+      for (const group of groups.value) {
+        const r = await this.syncGroup(group.id);
+        if (!r.ok) {
+          if (r.error.code === 'auth_error') {
+            this.clearRetryTimer();
+            this.pendingRetry = false;
+            this.retryAttempt = 0;
+            this.setState({ status: 'local_only', message: 'Signed out (session expired). Local data kept.', pendingRetryAt: null });
+            return ok(undefined);
+          }
+          this.handleSyncFailure(r.error);
+          return r;
+        }
+      }
+      this.clearRetryTimer();
+      this.pendingRetry = false;
+      this.retryAttempt = 0;
+      this.setState({ status: 'synced', message: 'Synced', lastSyncedAt: new Date().toISOString(), online: true, pendingRetryAt: null });
+      return ok(undefined);
+    })().finally(() => {
+      this.syncPromise = null;
+    });
+
+    return this.syncPromise;
+  }
+
+  private handleSyncFailure(error: ErrorCode) {
+    const msg = error.message || 'Sync failed';
+    if (error.code === 'network_error') {
+      this.scheduleRetry(`Sync failed: ${msg}.`);
+      return;
+    }
+    this.clearRetryTimer();
+    this.pendingRetry = false;
+    this.retryAttempt = 0;
+    this.setState({ status: 'failed', message: `Sync failed: ${msg}`, pendingRetryAt: null });
   }
 
   async syncGroup(localGroupId: string): Promise<Result<void, ErrorCode>> {
@@ -316,8 +451,29 @@ export class SyncService {
       const res = await this.client.syncGroup(map.server_group_id!, request, token, { retryOn401: true, onUnauthorized: () => this.refreshAccessToken() });
       if (!res.ok) return res;
       await this.applyResponse(localGroupId, map.server_group_id!, request, res.value, unsynced.value);
+      this.onDataApplied?.();
+      getTabCoordinator().notifyDataChanged();
       return ok(undefined);
     });
+  }
+
+  async requestSyncFromUi(): Promise<Result<void, ErrorCode>> {
+    if (!authStore.isSignedIn()) {
+      this.setState({ status: 'signed_out', message: 'Sign in to sync (optional)' });
+      return ok(undefined);
+    }
+    if (!this.state.isLeader) {
+      this.setState({ message: 'Follower tab. Asked leader to sync.' });
+      return ok(undefined);
+    }
+    if (!this.isOnline()) {
+      this.setState({ status: 'offline', online: false, message: 'Offline. Changes saved locally. Will retry when online.', pendingRetryAt: null });
+      return err({ code: 'network_error', message: 'Offline' });
+    }
+    this.clearRetryTimer();
+    this.pendingRetry = false;
+    this.retryAttempt = 0;
+    return this.syncAll();
   }
 
   private async applyResponse(localGroupId: string, serverGroupId: string, request: SyncRequest, response: SyncResponse, unsynced: SyncChange[]): Promise<void> {

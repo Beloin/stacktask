@@ -71,7 +71,7 @@ export function StackPage() {
   const wide = useWideLayout();
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => auth.init(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => auth.init({ onDataChanged: () => { void s.refresh(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (auth.sync.lastSyncedAt) void s.refresh();
   }, [auth.sync.lastSyncedAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,11 +127,11 @@ export function StackPage() {
             <button className="btn-secondary" onClick={() => archiveRef.current?.scrollIntoView({ behavior: 'smooth' })}>Archive</button>
             <button className="btn-secondary" onClick={() => setShowWallpaper(true)}>Wallpaper</button>
             <span className="pill" title={auth.sync.message}>{auth.signedIn ? (auth.userLabel ? `Signed in: ${auth.userLabel}` : 'Signed in') : 'Local only'}</span>
-            <span className="pill" aria-live="polite">{auth.sync.status}: {auth.sync.message}</span>
+            <span className="pill" aria-live="polite">{auth.sync.isLeader ? 'leader' : 'follower'} · {auth.sync.online ? 'online' : 'offline'} · {auth.sync.status}: {auth.sync.message}</span>
             {auth.sync.conflicts.length > 0 && <button className="btn-secondary" onClick={() => setShowConflicts(true)}>Conflicts ({auth.sync.conflicts.length})</button>}
             {auth.signedIn ? (
               <>
-                <button className="btn-secondary" onClick={() => { void auth.syncNow().then((r) => { if (r.ok) void s.refresh(); else void s.refresh(); }); }} disabled={auth.sync.status === 'syncing'}>Sync now</button>
+                <button className="btn-secondary" onClick={() => { void auth.syncNow().then(() => { void s.refresh(); }); }} disabled={auth.sync.status === 'syncing'}>{auth.sync.isLeader ? 'Sync now' : 'Ask leader to sync'}</button>
                 <button className="btn-secondary" onClick={() => { void auth.logout(); }}>Sign out</button>
               </>
             ) : (
@@ -149,10 +149,16 @@ export function StackPage() {
         )}
         {!s.error && auth.sync.status === 'failed' && (
           <div className="mx-4 mt-4 panel border-red-500/40 text-red-200 flex justify-between gap-4">
-            <span>Sync failed: {auth.sync.message}</span>
+            <span>{auth.sync.message}</span>
+            <button className="text-muted" onClick={() => { void auth.syncNow().then(() => void s.refresh()); }}>retry</button>
           </div>
         )}
         {auth.sync.status === 'local_only' && (
+          <div className="mx-4 mt-4 panel border-amber-500/40 text-amber-100">
+            <span>{auth.sync.message}</span>
+          </div>
+        )}
+        {(auth.sync.status === 'offline' || auth.sync.status === 'retrying') && (
           <div className="mx-4 mt-4 panel border-amber-500/40 text-amber-100">
             <span>{auth.sync.message}</span>
           </div>
