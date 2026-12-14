@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import type { TaskCard, TaskStatus, Note } from '../../core/models';
 import { DEFAULT_GROUP_ID } from '../../core/models';
+import { Modal } from '../components/Modal';
+import { useCardStack } from '../hooks/useCardStack';
+import { useWideLayout } from '../hooks/useResponsiveLayout';
 
 function TaskForm(props: {
   initial?: Partial<TaskCard>;
+  submitLabel: string;
   onSubmit: (v: { title: string; description: string; tag: string; timeEstimate: string; priority: number }) => void;
   onCancel: () => void;
-  submitLabel: string;
 }) {
   const [title, setTitle] = useState(props.initial?.title ?? '');
   const [description, setDescription] = useState(props.initial?.description ?? '');
@@ -15,15 +18,13 @@ function TaskForm(props: {
   const [timeEstimate, setTimeEstimate] = useState(props.initial?.time_estimate ?? '');
   const [priority, setPriority] = useState(props.initial?.priority ?? 1);
   return (
-    <form className="panel space-y-3" onSubmit={(e) => { e.preventDefault(); props.onSubmit({ title, description, tag, timeEstimate, priority: Number(priority) }); }}>
-      <div className="grid gap-2">
-        <label className="label">Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required /></label>
-        <label className="label">Description<textarea className="input min-h-20" value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        <div className="grid grid-cols-3 gap-2">
-          <label className="label">Tag<input className="input" value={tag} onChange={(e) => setTag(e.target.value)} required /></label>
-          <label className="label">Time<input className="input" value={timeEstimate} onChange={(e) => setTimeEstimate(e.target.value)} placeholder="30m" /></label>
-          <label className="label">Priority<input className="input" type="number" min={1} max={5} value={priority} onChange={(e) => setPriority(Number(e.target.value))} /></label>
-        </div>
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); props.onSubmit({ title, description, tag, timeEstimate, priority: Number(priority) }); }}>
+      <label className="label">Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required autoFocus /></label>
+      <label className="label">Description<textarea className="input min-h-28" value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <label className="label">Tag<input className="input" value={tag} onChange={(e) => setTag(e.target.value)} required /></label>
+        <label className="label">Time<input className="input" value={timeEstimate} onChange={(e) => setTimeEstimate(e.target.value)} placeholder="30m" /></label>
+        <label className="label">Priority<input className="input" type="number" min={1} max={5} value={priority} onChange={(e) => setPriority(Number(e.target.value))} /></label>
       </div>
       <div className="flex gap-2 justify-end">
         <button type="button" className="btn-secondary" onClick={props.onCancel}>Cancel</button>
@@ -33,18 +34,13 @@ function TaskForm(props: {
   );
 }
 
-function NoteForm(props: {
-  initial?: Partial<Note>;
-  onSubmit: (title: string, content: string) => void;
-  onCancel: () => void;
-  submitLabel: string;
-}) {
+function NoteForm(props: { initial?: Partial<Note>; submitLabel: string; onSubmit: (title: string, content: string) => void; onCancel: () => void }) {
   const [title, setTitle] = useState(props.initial?.title ?? '');
   const [content, setContent] = useState(props.initial?.content ?? '');
   return (
-    <form className="panel space-y-3" onSubmit={(e) => { e.preventDefault(); props.onSubmit(title, content); }}>
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); props.onSubmit(title, content); }}>
       <label className="label">Title<input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-      <label className="label">Content<textarea className="input min-h-24" value={content} onChange={(e) => setContent(e.target.value)} /></label>
+      <label className="label">Content<textarea className="input min-h-28" value={content} onChange={(e) => setContent(e.target.value)} /></label>
       <div className="flex gap-2 justify-end">
         <button type="button" className="btn-secondary" onClick={props.onCancel}>Cancel</button>
         <button type="submit" className="btn">{props.submitLabel}</button>
@@ -57,173 +53,290 @@ export function StackPage() {
   const s = useAppStore();
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<TaskCard | null>(null);
+  const [detail, setDetail] = useState<TaskCard | null>(null);
   const [newGroup, setNewGroup] = useState('');
   const [renameId, setRenameId] = useState<string | null>(null);
   const [renameName, setRenameName] = useState('');
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [editingNote, setEditingNote] = useState<Note | null>(null);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [showWallpaper, setShowWallpaper] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const archiveRef = useRef<HTMLElement>(null);
+  const wide = useWideLayout();
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (wide) {
+      setGroupsOpen(false);
+      setNotesOpen(false);
+    }
+  }, [wide]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setGroupsOpen(false);
+        setNotesOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const selectedGroup = useMemo(() => s.groups.find((g) => g.id === s.selectedGroupId) ?? s.groups[0], [s.groups, s.selectedGroupId]);
+  const stack = useCardStack(s.doing, (from, to) => { void s.reorderDoing(from, to); });
+  const canReorder = s.doing.length > 1;
+  const stackStyle = { minHeight: `${Math.max(300, 220 + Math.min(s.doing.length, 6) * 28)}px` };
 
   if (!s.ready) return <div className="p-8 text-muted">Loading...</div>;
 
-  return (
-    <div className="min-h-screen bg-bg text-text">
-      <header className="border-b border-border px-4 py-3 flex items-center justify-between gap-4 flex-wrap">
-        <div>
-          <div className="text-xl font-semibold">StackTasks</div>
-          <div className="text-xs text-muted">Local-first. No backend calls.</div>
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          <span className="pill">{s.syncHint}</span>
-          <button className="btn-secondary" disabled title="Sign in to sync (optional)">Sign in</button>
-        </div>
-      </header>
+  const blurPx = selectedGroup?.blur_enabled ? (selectedGroup.blur_strength ?? 0) : 0;
 
-      {s.error && (
-        <div className="mx-4 mt-4 panel border-red-500/40 text-red-200 flex justify-between gap-4">
-          <span>{s.error}</span>
-          <button className="text-muted" onClick={s.clearError}>dismiss</button>
+  return (
+    <div className="min-h-screen bg-bg text-text relative overflow-x-hidden">
+      {s.wallpaperObjectUrl && (
+        <div className="wallpaper-layer">
+          <div
+            className="wallpaper-image"
+            style={{ backgroundImage: `url(${s.wallpaperObjectUrl})`, filter: `blur(${blurPx}px)`, transform: `scale(1.08) translateY(${stack.drag && stack.drag.id === s.doing[0]?.id ? stack.drag.dy * 0.3 : 0}px)` }}
+          />
+          <div className="wallpaper-scrim" style={{ background: `rgba(10,11,16,${selectedGroup?.darkening ?? 0.2})` }} />
         </div>
       )}
-
-      <div className="grid lg:grid-cols-[260px_minmax(0,1fr)_320px] gap-4 p-4">
-        <aside className="panel space-y-3">
-          <div className="flex items-center justify-between"><h2 className="section-title">Groups</h2></div>
-          <div className="space-y-1">
-            {s.groups.map((g) => (
-              <div key={g.id} className={`group-row ${s.selectedGroupId === g.id ? 'group-row-active' : ''}`}>
-                <button className="text-left flex-1 truncate" onClick={() => void s.selectGroup(g.id)}>{g.name}</button>
-                {g.id !== DEFAULT_GROUP_ID && (
-                  <div className="flex gap-1">
-                    <button className="icon-btn" title="Rename" onClick={() => { setRenameId(g.id); setRenameName(g.name); }}>e</button>
-                    <button className="icon-btn text-red-300" title="Delete" onClick={() => { if (confirm(`Delete group "${g.name}"?`)) void s.deleteGroup(g.id); }}>x</button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          {renameId && (
-            <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void s.renameGroup(renameId, renameName); setRenameId(null); }}>
-              <input className="input" value={renameName} onChange={(e) => setRenameName(e.target.value)} />
-              <div className="flex gap-2"><button className="btn text-xs" type="submit">Save</button><button className="btn-secondary text-xs" type="button" onClick={() => setRenameId(null)}>Cancel</button></div>
-            </form>
-          )}
-          <form className="space-y-2 border-t border-border pt-3" onSubmit={(e) => { e.preventDefault(); if (!newGroup.trim()) return; void s.createGroup(newGroup); setNewGroup(''); }}>
-            <label className="label">New group<input className="input" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name" /></label>
-            <button className="btn-secondary w-full" type="submit">Create group</button>
-          </form>
-        </aside>
-
-        <main className="space-y-4">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="relative z-10 min-h-screen">
+        <header className="topbar">
+          <div className="flex items-center gap-3">
+            <button className="btn-secondary wide:hidden" onClick={() => setGroupsOpen(true)} aria-label="Open groups">Groups</button>
             <div>
-              <h1 className="text-2xl font-semibold">{selectedGroup?.name ?? 'Group'}</h1>
-              <div className="text-sm text-muted">{s.doing.length} doing</div>
+              <div className="text-xl font-semibold tracking-tight">StackTasks</div>
+              <div className="text-xs text-muted">Local-first. No auth required.</div>
             </div>
-            <button className="btn" onClick={() => { setEditing(null); setShowAdd(true); }}>Add task</button>
           </div>
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            <button className="btn-secondary" onClick={() => archiveRef.current?.scrollIntoView({ behavior: 'smooth' })}>Archive</button>
+            <button className="btn-secondary" onClick={() => setShowWallpaper(true)}>Wallpaper</button>
+            <span className="pill">{s.syncHint}</span>
+            <button className="btn-secondary" disabled title="Sign in to sync (optional)">Sign in to sync (optional)</button>
+            <button className="btn-secondary wide:hidden" onClick={() => setNotesOpen(true)} aria-label="Open notes">Notes</button>
+          </div>
+        </header>
 
-          {showAdd && !editing && (
-            <TaskForm submitLabel="Add task" onCancel={() => setShowAdd(false)} onSubmit={(v) => { void s.addTask(v); setShowAdd(false); }} />
-          )}
-          {editing && (
-            <TaskForm initial={editing} submitLabel="Save task" onCancel={() => setEditing(null)} onSubmit={(v) => { void s.editTask(editing, v); setEditing(null); }} />
-          )}
+        {s.error && (
+          <div className="mx-4 mt-4 panel border-red-500/40 text-red-200 flex justify-between gap-4">
+            <span>{s.error}</span>
+            <button className="text-muted" onClick={s.clearError}>dismiss</button>
+          </div>
+        )}
 
-          <section className="space-y-3">
-            {s.doing.length === 0 && <div className="panel text-muted">No doing tasks. Add one.</div>}
-            {s.doing.map((task, index) => (
-              <article key={task.id} className="panel space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-semibold">{task.title}</h3>
-                      <span className="pill">{task.tag}</span>
-                      {task.time_estimate && <span className="pill">{task.time_estimate}</span>}
-                      <span className="pill">p{task.priority}</span>
-                    </div>
-                    {task.description && <p className="text-sm text-muted mt-1 whitespace-pre-wrap">{task.description}</p>}
+        <div className="app-shell">
+          <aside className={`sidebar-panel ${groupsOpen ? 'drawer-open' : ''}`}>
+            <div className="panel space-y-3 h-full">
+              <div className="flex items-center justify-between"><h2 className="section-title">Groups</h2><button className="btn-secondary text-xs wide:hidden" onClick={() => setGroupsOpen(false)}>Close</button></div>
+              <div className="space-y-1">
+                {s.groups.map((g) => (
+                  <div key={g.id} className={`group-row ${s.selectedGroupId === g.id ? 'group-row-active' : ''}`}>
+                    <button className="text-left flex-1 truncate" onClick={() => { void s.selectGroup(g.id); setGroupsOpen(false); }}>{g.name}</button>
+                    {g.id !== DEFAULT_GROUP_ID && (
+                      <div className="flex gap-1">
+                        <button className="icon-btn" title="Rename group" onClick={() => { setRenameId(g.id); setRenameName(g.name); }}>e</button>
+                        <button className="icon-btn text-red-300" title="Delete group" onClick={() => { if (confirm(`Delete group "${g.name}"?`)) void s.deleteGroup(g.id); }}>x</button>
+                      </div>
+                    )}
                   </div>
-                  <div className="flex gap-1 flex-wrap justify-end">
-                    <button className="icon-btn" title="Move up" disabled={index === 0} onClick={() => void s.reorderDoing(index, index - 1)}>↑</button>
-                    <button className="icon-btn" title="Move down" disabled={index === s.doing.length - 1} onClick={() => void s.reorderDoing(index, index + 1)}>↓</button>
-                  </div>
-                </div>
+                ))}
+              </div>
+              {renameId && (
+                <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void s.renameGroup(renameId, renameName); setRenameId(null); }}>
+                  <input className="input" value={renameName} onChange={(e) => setRenameName(e.target.value)} aria-label="Rename group" />
+                  <div className="flex gap-2"><button className="btn text-xs" type="submit">Save</button><button className="btn-secondary text-xs" type="button" onClick={() => setRenameId(null)}>Cancel</button></div>
+                </form>
+              )}
+              <form className="space-y-2 border-t border-border pt-3" onSubmit={(e) => { e.preventDefault(); if (!newGroup.trim()) return; void s.createGroup(newGroup); setNewGroup(''); }}>
+                <label className="label">New group<input className="input" value={newGroup} onChange={(e) => setNewGroup(e.target.value)} placeholder="Group name" /></label>
+                <button className="btn-secondary w-full" type="submit">Create group</button>
+              </form>
+            </div>
+          </aside>
+          {groupsOpen && <button className="drawer-backdrop wide:hidden" aria-label="Close groups" onClick={() => setGroupsOpen(false)} />}
+
+          <main className="stack-main">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+              <div>
+                <h1 className="text-3xl font-semibold tracking-tight">{selectedGroup?.name ?? 'Group'}</h1>
+                <div className="text-sm text-muted mt-1">{s.doing.length} doing · {s.archive.length} {s.archiveStatus}</div>
+              </div>
+              <div className="flex gap-2">
+                <button className="btn-secondary" disabled={!canReorder} onClick={() => void s.cycleDoing()}>Cycle</button>
+                <button className="btn" onClick={() => { setEditing(null); setShowAdd(true); }}>Add task</button>
+              </div>
+            </div>
+
+            <div className="stack-area" onPointerMove={stack.handlers.onPointerMove} onPointerUp={stack.handlers.onPointerUp} onPointerCancel={stack.handlers.onPointerCancel}>
+              <div className="stack-stage" style={stackStyle}>
+                {s.doing.length === 0 && <div className="panel text-muted">No doing tasks. Add one.</div>}
+                {stack.visual.map(({ task, index, y, opacity, z, dragging }) => {
+                  const isFront = index === 0;
+                  return (
+                    <article key={task.id} className={`stack-card ${isFront ? 'stack-card-front' : ''} ${dragging ? 'stack-card-dragging' : ''}`}
+                      style={{ transform: `translateY(${y}px)`, opacity, zIndex: z }}
+                      onPointerDown={(e) => stack.startPointerDrag(task.id, index, e)}
+                      onClick={(e) => { if ((e.target as HTMLElement).closest('button,input,select,textarea,a')) return; if (stack.consumeClick()) return; setDetail(task); }}
+                      onKeyDown={(e) => {
+                        if ((e.target as HTMLElement) !== e.currentTarget) return;
+                        if (e.key === 'Enter') setDetail(task);
+                        if (e.key === 'ArrowUp') { e.preventDefault(); stack.moveByKeyboard(index, index - 1); }
+                        if (e.key === 'ArrowDown') { e.preventDefault(); stack.moveByKeyboard(index, index + 1); }
+                      }}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`Open details for ${task.title}`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-semibold text-lg">{task.title}</h3>
+                            <span className="pill">{task.tag}</span>
+                            {task.time_estimate && <span className="pill">{task.time_estimate}</span>}
+                            <span className="pill">p{task.priority}</span>
+                          </div>
+                          {task.description && <p className="text-sm text-muted mt-2 whitespace-pre-wrap line-clamp-3">{task.description}</p>}
+                        </div>
+                        <div className="flex gap-1 shrink-0">
+                          <button className="icon-btn" title="Move up" aria-label="Move task up" disabled={index === 0} onClick={(e) => { e.stopPropagation(); stack.moveByKeyboard(index, index - 1); }}>↑</button>
+                          <button className="icon-btn" title="Move down" aria-label="Move task down" disabled={index === s.doing.length - 1} onClick={(e) => { e.stopPropagation(); stack.moveByKeyboard(index, index + 1); }}>↓</button>
+                        </div>
+                      </div>
+                      <div className="flex gap-2 flex-wrap mt-4">
+                        <button className="btn-secondary text-xs" onClick={() => setDetail(task)}>Details</button>
+                        <button className="btn-secondary text-xs" onClick={() => { setShowAdd(false); setEditing(task); }}>Edit</button>
+                        <button className="btn-secondary text-xs" onClick={() => void s.completeTask(task)}>Complete</button>
+                        <button className="btn-secondary text-xs" onClick={() => void s.ignoreTask(task)}>Ignore</button>
+                        <button className="btn-danger text-xs" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
+                      </div>
+                      {!isFront && canReorder && <div className="text-[11px] text-muted mt-3">Hold and drag to reorder. Use arrows for keyboard reorder.</div>}
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="sr-only" aria-live="polite">{stack.announce}</div>
+            </div>
+
+            <section ref={archiveRef} className="panel space-y-3 mt-6">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <h2 className="section-title">Archive</h2>
                 <div className="flex gap-2 flex-wrap">
-                  <button className="btn-secondary text-xs" onClick={() => { setShowAdd(false); setEditing(task); }}>Edit</button>
-                  <button className="btn-secondary text-xs" onClick={() => void s.completeTask(task)}>Complete</button>
-                  <button className="btn-secondary text-xs" onClick={() => void s.ignoreTask(task)}>Ignore</button>
-                  <button className="btn-danger text-xs" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
-                </div>
-              </article>
-            ))}
-          </section>
-
-          <section className="panel space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <h2 className="section-title">Archive</h2>
-              <div className="flex gap-2 flex-wrap">
-                <select className="input !w-auto" value={s.archiveStatus} onChange={(e) => void s.setArchiveStatus(e.target.value as TaskStatus)}>
-                  <option value="done">Done</option>
-                  <option value="ignored">Ignored</option>
-                </select>
-                <select className="input !w-auto" value={s.archiveGroupFilter ?? ''} onChange={(e) => void s.setArchiveGroupFilter(e.target.value || null)}>
-                  <option value="">Current group</option>
-                  {s.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
-              </div>
-            </div>
-            {s.archive.length === 0 && <div className="text-sm text-muted">No archived tasks.</div>}
-            {s.archive.map((task) => (
-              <div key={task.id} className="border border-border rounded-lg p-3 flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-medium">{task.title}</div>
-                  <div className="text-xs text-muted">{task.tag} · {task.status}</div>
-                </div>
-                <div className="flex gap-2">
-                  <button className="btn-secondary text-xs" onClick={() => void s.restoreTask(task)}>Restore</button>
-                  <button className="btn-danger text-xs" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
+                  <select className="input !w-auto" value={s.archiveStatus} aria-label="Archive status" onChange={(e) => void s.setArchiveStatus(e.target.value as TaskStatus)}>
+                    <option value="done">Done</option>
+                    <option value="ignored">Ignored</option>
+                  </select>
+                  <select className="input !w-auto" value={s.archiveGroupFilter ?? ''} aria-label="Archive group filter" onChange={(e) => void s.setArchiveGroupFilter(e.target.value || null)}>
+                    <option value="">Current group</option>
+                    {s.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  </select>
                 </div>
               </div>
-            ))}
-          </section>
-        </main>
-
-        <aside className="panel space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="section-title">Notes</h2>
-            <button className="btn-secondary text-xs" onClick={() => { setEditingNote(null); setShowNoteForm(true); }}>Add</button>
-          </div>
-          {showNoteForm && !editingNote && (
-            <NoteForm submitLabel="Create" onCancel={() => setShowNoteForm(false)} onSubmit={(title, content) => { void s.addNote(title, content); setShowNoteForm(false); }} />
-          )}
-          {editingNote && (
-            <NoteForm initial={editingNote} submitLabel="Save" onCancel={() => setEditingNote(null)} onSubmit={(title, content) => { void s.editNote(editingNote, title, content); setEditingNote(null); }} />
-          )}
-          <div className="space-y-2">
-            {s.notes.length === 0 && <div className="text-sm text-muted">No notes.</div>}
-            {s.notes.map((note, index) => (
-              <div key={note.id} className="border border-border rounded-lg p-3 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="font-medium">{note.title}</div>
-                  <div className="flex gap-1">
-                    <button className="icon-btn" disabled={index === 0} onClick={() => void s.reorderNote(index, index - 1)}>↑</button>
-                    <button className="icon-btn" disabled={index === s.notes.length - 1} onClick={() => void s.reorderNote(index, index + 1)}>↓</button>
+              {s.archive.length === 0 && <div className="text-sm text-muted">No archived tasks.</div>}
+              {s.archive.map((task) => (
+                <div key={task.id} className="border border-border rounded-lg p-3 flex items-start justify-between gap-3 bg-panel2/60">
+                  <div>
+                    <div className="font-medium">{task.title}</div>
+                    <div className="text-xs text-muted mt-1">{task.tag} · {task.status}</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button className="btn-secondary text-xs" onClick={() => void s.restoreTask(task)}>Restore</button>
+                    <button className="btn-danger text-xs" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
                   </div>
                 </div>
-                {note.content && <div className="text-sm text-muted whitespace-pre-wrap">{note.content}</div>}
+              ))}
+            </section>
+          </main>
+
+          <aside className={`notes-panel ${notesOpen ? 'drawer-open' : ''}`}>
+            <div className="panel space-y-3 h-full">
+              <div className="flex items-center justify-between">
+                <h2 className="section-title">Notes</h2>
                 <div className="flex gap-2">
-                  <button className="btn-secondary text-xs" onClick={() => { setShowNoteForm(false); setEditingNote(note); }}>Edit</button>
-                  <button className="btn-danger text-xs" onClick={() => void s.deleteNote(note)}>Delete</button>
+                  <button className="btn-secondary text-xs" onClick={() => { setEditingNote(null); setShowNoteForm(true); }}>Add</button>
+                  <button className="btn-secondary text-xs wide:hidden" onClick={() => setNotesOpen(false)}>Close</button>
                 </div>
               </div>
-            ))}
-          </div>
-        </aside>
+              {showNoteForm && !editingNote && (
+                <NoteForm submitLabel="Create" onCancel={() => setShowNoteForm(false)} onSubmit={(title, content) => { void s.addNote(title, content); setShowNoteForm(false); }} />
+              )}
+              {editingNote && (
+                <NoteForm initial={editingNote} submitLabel="Save" onCancel={() => setEditingNote(null)} onSubmit={(title, content) => { void s.editNote(editingNote, title, content); setEditingNote(null); }} />
+              )}
+              <div className="space-y-2">
+                {s.notes.length === 0 && <div className="text-sm text-muted">No notes.</div>}
+                {s.notes.map((note, index) => (
+                  <div key={note.id} className="border border-border rounded-lg p-3 space-y-2 bg-panel2/50">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-medium">{note.title}</div>
+                      <div className="flex gap-1">
+                        <button className="icon-btn" aria-label="Move note up" disabled={index === 0} onClick={() => void s.reorderNote(index, index - 1)}>↑</button>
+                        <button className="icon-btn" aria-label="Move note down" disabled={index === s.notes.length - 1} onClick={() => void s.reorderNote(index, index + 1)}>↓</button>
+                      </div>
+                    </div>
+                    {note.content && <div className="text-sm text-muted whitespace-pre-wrap">{note.content}</div>}
+                    <div className="flex gap-2">
+                      <button className="btn-secondary text-xs" onClick={() => { setShowNoteForm(false); setEditingNote(note); }}>Edit</button>
+                      <button className="btn-danger text-xs" onClick={() => { if (confirm('Delete note?')) void s.deleteNote(note); }}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+          {notesOpen && <button className="drawer-backdrop wide:hidden" aria-label="Close notes" onClick={() => setNotesOpen(false)} />}
+        </div>
       </div>
+
+      {showAdd && !editing && (
+        <Modal title="Add task" onClose={() => setShowAdd(false)}>
+          <TaskForm submitLabel="Add task" onCancel={() => setShowAdd(false)} onSubmit={(v) => { void s.addTask(v); setShowAdd(false); }} />
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="Edit task" onClose={() => setEditing(null)}>
+          <TaskForm initial={editing} submitLabel="Save task" onCancel={() => setEditing(null)} onSubmit={(v) => { void s.editTask(editing, v); setEditing(null); }} />
+        </Modal>
+      )}
+      {detail && (
+        <Modal title="Task details" onClose={() => setDetail(null)}>
+          <div className="space-y-3">
+            <div><div className="text-xs text-muted">Title</div><div className="text-lg font-semibold">{detail.title}</div></div>
+            <div className="flex gap-2 flex-wrap"><span className="pill">{detail.tag}</span>{detail.time_estimate && <span className="pill">{detail.time_estimate}</span>}<span className="pill">priority {detail.priority}</span><span className="pill">{detail.status}</span></div>
+            <div><div className="text-xs text-muted">Description</div><div className="whitespace-pre-wrap text-sm mt-1">{detail.description || 'No description.'}</div></div>
+            <div className="text-xs text-muted">Created {new Date(detail.created_at).toLocaleString()}</div>
+            <div className="flex gap-2 justify-end">
+              <button className="btn-secondary" onClick={() => { setEditing(detail); setDetail(null); }}>Edit</button>
+              <button className="btn" onClick={() => setDetail(null)}>Close</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {showWallpaper && selectedGroup && (
+        <Modal title="Wallpaper" onClose={() => setShowWallpaper(false)}>
+          <div className="space-y-4">
+            <p className="text-sm text-muted">Per-group wallpaper. Image stored locally in IndexedDB (`appblob://` URI). No file paths on web.</p>
+            <div className="flex gap-2 flex-wrap">
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void s.setWallpaper(f); e.currentTarget.value = ''; }} />
+              <button className="btn" onClick={() => fileRef.current?.click()}>Upload image</button>
+              <button className="btn-secondary" onClick={() => void s.removeWallpaper()} disabled={!selectedGroup.wallpaper_uri}>Remove</button>
+            </div>
+            <label className="label">Darkening ({selectedGroup.darkening.toFixed(2)})
+              <input type="range" min={0} max={0.9} step={0.05} value={selectedGroup.darkening} onChange={(e) => void s.updateWallpaperSettings({ blurEnabled: selectedGroup.blur_enabled, blurStrength: selectedGroup.blur_strength, darkening: Number(e.target.value) })} />
+            </label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedGroup.blur_enabled} onChange={(e) => void s.updateWallpaperSettings({ blurEnabled: e.target.checked, blurStrength: selectedGroup.blur_strength, darkening: selectedGroup.darkening })} /> Blur enabled</label>
+            <label className="label">Blur strength ({selectedGroup.blur_strength}px)
+              <input type="range" min={0} max={25} step={1} value={selectedGroup.blur_strength} disabled={!selectedGroup.blur_enabled} onChange={(e) => void s.updateWallpaperSettings({ blurEnabled: selectedGroup.blur_enabled, blurStrength: Number(e.target.value), darkening: selectedGroup.darkening })} />
+            </label>
+            {s.wallpaperObjectUrl && <img src={s.wallpaperObjectUrl} alt="Wallpaper preview" className="rounded-xl border border-border max-h-56 object-cover w-full" />}
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

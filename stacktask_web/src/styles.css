@@ -31,3 +31,27 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .group-row { @apply flex items-center gap-2 px-2 py-2 rounded-lg border border-transparent; }
   .group-row-active { @apply bg-panel2 border-border; }
 }
+
+.topbar { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid var(--border); background: rgba(18,19,24,0.92); backdrop-filter: blur(8px); padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.app-shell { @apply grid gap-4 p-4 wide:grid-cols-[280px_minmax(0,720px)_340px] wide:justify-center items-start; }
+.stack-main { @apply min-w-0; max-width: 720px; width: 100%; margin: 0 auto; }
+.sidebar-panel, .notes-panel { @apply min-w-0; }
+.stack-area { @apply relative; touch-action: pan-y; }
+.stack-stage { @apply relative pt-2 pb-8; }
+.stack-card { @apply absolute left-0 right-0 panel p-5 shadow-[0_10px_30px_rgba(0,0,0,0.28)] transition-[transform,opacity,box-shadow] duration-150 select-none; background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.0)), var(--panel); }
+.stack-card-front { box-shadow: 0 10px 30px rgba(0,0,0,0.28); outline: 1px solid rgba(143,179,255,0.35); }
+.stack-card-dragging { @apply cursor-grabbing shadow-[0_18px_44px_rgba(0,0,0,0.45)]; }
+.modal-backdrop { @apply fixed inset-0 z-50 flex items-center justify-center p-4; background: rgba(0,0,0,0.6); }
+.modal-panel { @apply w-full max-w-xl bg-panel border border-border rounded-2xl p-5 shadow-2xl; }
+.modal-wide { max-width: 48rem; }
+.wallpaper-layer { @apply absolute inset-0 overflow-hidden; }
+.wallpaper-image { @apply absolute inset-0 bg-cover bg-center; }
+.wallpaper-scrim { @apply absolute inset-0; }
+.drawer-backdrop { @apply fixed inset-0 z-20; background: rgba(0,0,0,0.5); }
+
+@media (max-width: 899px) {
+  .sidebar-panel, .notes-panel { position: fixed; top: 72px; bottom: 12px; width: min(340px, calc(100vw - 24px)); z-index: 40; display: none; }
+  .sidebar-panel { left: 12px; }
+  .notes-panel { right: 12px; }
+  .sidebar-panel.drawer-open, .notes-panel.drawer-open { display: block; }
+}

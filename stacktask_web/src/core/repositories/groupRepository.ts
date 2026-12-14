@@ -44,6 +44,15 @@ export const groupRepository = {
     }
   },
 
+  async update(group: TaskGroup): Promise<Result<TaskGroup, ErrorCode>> {
+    try {
+      await db.task_groups.put(group);
+      return ok(group);
+    } catch (e) {
+      return err(dbError(`Failed to update group: ${String(e)}`));
+    }
+  },
+
   async rename(id: string, name: string): Promise<Result<TaskGroup, ErrorCode>> {
     if (id === DEFAULT_GROUP_ID) return err(validation('Default group cannot be renamed'));
     const trimmed = name.trim();

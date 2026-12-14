@@ -3,6 +3,9 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      screens: {
+        wide: '900px',
+      },
       colors: {
         bg: 'var(--bg)',
         panel: 'var(--panel)',

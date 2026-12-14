@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { TaskCard, TaskGroup, Note, TaskStatus } from '../../core/models';
-import { taskService, groupService, noteService, stateService } from '../../core/services';
+import { taskService, groupService, noteService, stateService, wallpaperService } from '../../core/services';
 import { DEFAULT_GROUP_ID } from '../../core/models';
 
 interface AppState {
@@ -14,14 +14,19 @@ interface AppState {
   notes: Note[];
   error: string | null;
   syncHint: string;
+  wallpaperObjectUrl: string | null;
 
   init: () => Promise<void>;
   selectGroup: (groupId: string) => Promise<void>;
   refresh: () => Promise<void>;
+  refreshWallpaper: () => Promise<void>;
 
   createGroup: (name: string) => Promise<void>;
   renameGroup: (id: string, name: string) => Promise<void>;
   deleteGroup: (id: string) => Promise<void>;
+  setWallpaper: (file: File) => Promise<void>;
+  removeWallpaper: () => Promise<void>;
+  updateWallpaperSettings: (s: { blurEnabled: boolean; blurStrength: number; darkening: number }) => Promise<void>;
 
   addTask: (input: { title: string; description: string; tag: string; timeEstimate: string; priority: number }) => Promise<void>;
   editTask: (task: TaskCard, input: { title: string; description: string; tag: string; timeEstimate: string; priority: number }) => Promise<void>;
@@ -30,6 +35,7 @@ interface AppState {
   restoreTask: (task: TaskCard) => Promise<void>;
   deleteTask: (task: TaskCard) => Promise<void>;
   reorderDoing: (from: number, to: number) => Promise<void>;
+  cycleDoing: () => Promise<void>;
 
   setArchiveStatus: (status: TaskStatus) => Promise<void>;
   setArchiveGroupFilter: (groupId: string | null) => Promise<void>;
@@ -63,6 +69,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   notes: [],
   error: null,
   syncHint: 'Sign in to sync (optional)',
+  wallpaperObjectUrl: null,
 
   init: async () => {
     await groupService.ensureDefault();
@@ -71,15 +78,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     const archiveGroupFilter = stateRes.ok ? stateRes.value.archive_group_filter : null;
     const archiveStatus: TaskStatus = 'done';
     const { groupsRes, doingRes, archiveRes, notesRes } = await loadAll(selectedGroupId, archiveStatus, archiveGroupFilter);
+    const groups = groupsRes.ok ? groupsRes.value : [];
+    const selectedGroup = groups.find((g) => g.id === selectedGroupId) ?? groups[0];
+    let wallpaperObjectUrl: string | null = null;
+    if (selectedGroup?.wallpaper_uri) {
+      const w = await wallpaperService.loadObjectUrl(selectedGroup.wallpaper_uri);
+      wallpaperObjectUrl = w.ok ? w.value : null;
+    }
     set({
       ready: true,
       selectedGroupId,
       archiveGroupFilter,
       archiveStatus,
-      groups: groupsRes.ok ? groupsRes.value : [],
+      groups,
       doing: doingRes.ok ? doingRes.value : [],
       archive: archiveRes.ok ? archiveRes.value : [],
       notes: notesRes.ok ? notesRes.value : [],
+      wallpaperObjectUrl,
       error: !groupsRes.ok ? groupsRes.error.message : !doingRes.ok ? doingRes.error.message : !archiveRes.ok ? archiveRes.error.message : !notesRes.ok ? notesRes.error.message : null,
     });
   },
@@ -96,10 +111,24 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
+  refreshWallpaper: async () => {
+    const { groups, selectedGroupId, wallpaperObjectUrl } = get();
+    const group = groups.find((g) => g.id === selectedGroupId);
+    if (wallpaperObjectUrl) URL.revokeObjectURL(wallpaperObjectUrl);
+    if (!group?.wallpaper_uri) {
+      set({ wallpaperObjectUrl: null });
+      return;
+    }
+    const r = await wallpaperService.loadObjectUrl(group.wallpaper_uri);
+    if (!r.ok) set({ wallpaperObjectUrl: null, error: r.error.message });
+    else set({ wallpaperObjectUrl: r.value });
+  },
+
   selectGroup: async (groupId) => {
     await stateService.setSelectedGroup(groupId);
     set({ selectedGroupId: groupId });
     await get().refresh();
+    await get().refreshWallpaper();
   },
 
   createGroup: async (name) => {
@@ -120,6 +149,33 @@ export const useAppStore = create<AppState>((set, get) => ({
       await stateService.setSelectedGroup(DEFAULT_GROUP_ID);
       set({ selectedGroupId: DEFAULT_GROUP_ID });
     }
+    await get().refresh();
+    await get().refreshWallpaper();
+  },
+
+  setWallpaper: async (file) => {
+    const group = get().groups.find((g) => g.id === get().selectedGroupId);
+    if (!group) return;
+    const res = await wallpaperService.setWallpaper(group, file);
+    if (!res.ok) return set({ error: res.error.message });
+    await get().refresh();
+    await get().refreshWallpaper();
+  },
+
+  removeWallpaper: async () => {
+    const group = get().groups.find((g) => g.id === get().selectedGroupId);
+    if (!group) return;
+    const res = await wallpaperService.removeWallpaper(group);
+    if (!res.ok) return set({ error: res.error.message });
+    await get().refresh();
+    await get().refreshWallpaper();
+  },
+
+  updateWallpaperSettings: async (settings) => {
+    const group = get().groups.find((g) => g.id === get().selectedGroupId);
+    if (!group) return;
+    const res = await wallpaperService.updateSettings(group, settings);
+    if (!res.ok) return set({ error: res.error.message });
     await get().refresh();
   },
 
@@ -149,6 +205,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (from < 0 || from >= list.length || to < 0 || to >= list.length) return;
     const [item] = list.splice(from, 1);
     list.splice(to, 0, item);
+    set({ doing: list });
+    const r = await taskService.reorderDoing(get().selectedGroupId, list.map((t) => t.id));
+    if (!r.ok) { set({ error: r.error.message }); await get().refresh(); }
+  },
+  cycleDoing: async () => {
+    const list = [...get().doing];
+    if (list.length < 2) return;
+    list.push(list.shift()!);
     set({ doing: list });
     const r = await taskService.reorderDoing(get().selectedGroupId, list.map((t) => t.id));
     if (!r.ok) { set({ error: r.error.message }); await get().refresh(); }
