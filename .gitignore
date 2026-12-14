@@ -1,0 +1,11 @@
+# Web
+stacktask_web/node_modules/
+stacktask_web/dist/
+stacktask_web/.vite/
+stacktask_web/coverage/
+stacktask_web/playwright-report/
+stacktask_web/test-results/
+
+# OS
+.DS_Store
+stacktask_web/tsconfig.tsbuildinfo
