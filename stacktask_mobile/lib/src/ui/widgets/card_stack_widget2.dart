@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:stacktask_mobile/src/core/models/task_card.dart';
 import 'package:stacktask_mobile/src/core/models/task_tag.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
 import 'package:stacktask_mobile/src/ui/widgets/card_stack_controller.dart';
+import 'package:stacktask_mobile/src/ui/widgets/markdown_view.dart';
 import 'package:stacktask_mobile/src/ui/widgets/tag_pill_widget.dart';
 
 class CardStackWidget2 extends StatefulWidget {
@@ -42,6 +44,7 @@ class _CardStackWidget2State extends State<CardStackWidget2>
   static const double _scrollLiftFraction = 0.15;
   static const double _autoScrollZoneFraction = 0.22;
   static const double _autoScrollSpeed = 5.0;
+  bool _suppressNextCardTap = false;
 
   final GlobalKey _deckKey = GlobalKey();
   late final CardStackController _controller;
@@ -479,7 +482,13 @@ class _CardStackWidget2State extends State<CardStackWidget2>
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => _controller.tapCard(index),
+          onTap: () {
+            if (_suppressNextCardTap) {
+              _suppressNextCardTap = false;
+              return;
+            }
+            _controller.tapCard(index);
+          },
           onHorizontalDragStart: isActive && !widget.readOnly
               ? (_) => _controller.onFrontDragStart(index)
               : null,
@@ -775,6 +784,43 @@ class _CardStackWidget2State extends State<CardStackWidget2>
   }
 
   Widget _buildDescription(String text, double progress) {
+    final style = buildMarkdownStyle(context).copyWith(
+      p: const TextStyle(
+        color: AppColors.textSecondary,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
+        height: 1.5,
+      ),
+      strong: const TextStyle(
+        color: AppColors.textSecondary,
+        fontWeight: FontWeight.w700,
+      ),
+      em: const TextStyle(
+        color: AppColors.textSecondary,
+        fontStyle: FontStyle.italic,
+      ),
+      code: const TextStyle(
+        color: AppColors.accentLight,
+        fontFamily: 'monospace',
+        fontSize: 12,
+        backgroundColor: AppColors.inputFill,
+      ),
+      a: const TextStyle(color: AppColors.accentLight),
+      blockquote: const TextStyle(color: AppColors.textMuted),
+      listBullet: const TextStyle(
+        color: AppColors.textSecondary,
+        fontSize: 13,
+      ),
+      blockSpacing: 4,
+      pPadding: EdgeInsets.zero,
+      h1Padding: EdgeInsets.zero,
+      h2Padding: EdgeInsets.zero,
+      h3Padding: EdgeInsets.zero,
+      h4Padding: EdgeInsets.zero,
+      h5Padding: EdgeInsets.zero,
+      h6Padding: EdgeInsets.zero,
+      listIndent: 16,
+    );
     return ClipRect(
       child: Align(
         alignment: Alignment.topLeft,
@@ -783,15 +829,19 @@ class _CardStackWidget2State extends State<CardStackWidget2>
           opacity: progress,
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: AppColors.textSecondary,
-                height: 1.5,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 42),
+              child: ClipRect(
+                child: MarkdownBody(
+                  data: text,
+                  selectable: false,
+                  softLineBreak: true,
+                  styleSheet: style,
+                  onTapLink: (text, href, title) => launchMarkdownLink(
+                    href,
+                    onLinkHandled: () => _suppressNextCardTap = true,
+                  ),
+                ),
               ),
             ),
           ),
