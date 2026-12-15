@@ -3,11 +3,20 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Future<void> launchMarkdownLink(String? href) async {
+Future<bool> Function(Uri uri, {LaunchMode mode}) markdownLinkLauncher =
+    launchUrl;
+Future<bool> Function(Uri uri) markdownCanLaunchUrl = canLaunchUrl;
+
+Future<void> launchMarkdownLink(
+  String? href, {
+  VoidCallback? onLinkHandled,
+}) async {
   if (href == null || href.isEmpty) return;
   final uri = Uri.tryParse(href);
   if (uri == null) return;
-  await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+  if (!await markdownCanLaunchUrl(uri)) return;
+  onLinkHandled?.call();
+  await markdownLinkLauncher(uri, mode: LaunchMode.inAppBrowserView);
 }
 
 MarkdownStyleSheet buildMarkdownStyle(BuildContext context) {
