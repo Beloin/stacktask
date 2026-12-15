@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import type { TaskCard, TaskStatus, Note } from '../../core/models';
 import { DEFAULT_GROUP_ID } from '../../core/models';
+import { backupService } from '../../core/services';
+import { downloadTextFile } from '../../core/utils/download';
 import { Modal } from '../components/Modal';
 import { useCardStack } from '../hooks/useCardStack';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
@@ -62,7 +64,14 @@ export function StackPage() {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [showWallpaper, setShowWallpaper] = useState(false);
+  const [showBackup, setShowBackup] = useState(false);
+  const [includeWallpaperBlobs, setIncludeWallpaperBlobs] = useState(false);
+  const [backupBusy, setBackupBusy] = useState<'export' | 'import' | null>(null);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [importFileName, setImportFileName] = useState<string | null>(null);
+  const [importText, setImportText] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
   const archiveRef = useRef<HTMLElement>(null);
   const wide = useWideLayout();
 
@@ -91,6 +100,76 @@ export function StackPage() {
   const canReorder = s.doing.length > 1;
   const stackStyle = { minHeight: `${Math.max(300, 220 + Math.min(s.doing.length, 6) * 28)}px` };
 
+  const onExportBackup = async () => {
+    setBackupBusy('export');
+    setBackupMessage(null);
+    const result = await backupService.exportBackup({ includeWallpaperBlobs });
+    if (!result.ok) {
+      setBackupBusy(null);
+      setBackupMessage(`Export failed: ${result.error.message}`);
+      return;
+    }
+    if (result.value.includesWallpaperBlobs && result.value.blobBytes >= backupService.getBlobWarningBytes()) {
+      const mb = (result.value.blobBytes / (1024 * 1024)).toFixed(2);
+      const proceed = confirm(`Wallpaper images add about ${mb} MB to this backup. Continue export?`);
+      if (!proceed) {
+        setBackupBusy(null);
+        setBackupMessage('Export canceled.');
+        return;
+      }
+    }
+    downloadTextFile(result.value.filename, result.value.json);
+    setBackupBusy(null);
+    setBackupMessage(`Exported ${result.value.filename}.`);
+  };
+
+  const onPickImportFile = async (file: File | null) => {
+    if (!file) return;
+    setImportFileName(file.name);
+    setImportText(await file.text());
+    setBackupMessage(null);
+  };
+
+  const onImportBackup = async () => {
+    if (!importText) {
+      setBackupMessage('Choose a backup JSON file first.');
+      return;
+    }
+    const parsed = backupService.parseBackupText(importText);
+    if (!parsed.ok) {
+      setBackupMessage(`Import failed: ${parsed.error.message}`);
+      return;
+    }
+    const groups = parsed.value.data.task_groups.length;
+    const tasks = parsed.value.data.tasks.length;
+    const notes = parsed.value.data.notes.length;
+    const blobs = parsed.value.data.wallpaper_blobs?.length ?? 0;
+    const confirmed = confirm(
+      `Import backup from ${importFileName ?? 'selected file'}? This changes local data.\n\n` +
+      `Backup contains ${groups} groups, ${tasks} tasks, ${notes} notes, ${blobs} wallpaper blobs.\n` +
+      `Rule: same-id records keep the newer timestamp; Default group is never renamed/deleted.`,
+    );
+    if (!confirmed) return;
+    setBackupBusy('import');
+    setBackupMessage(null);
+    const result = await backupService.importBackupText(importText);
+    if (!result.ok) {
+      setBackupBusy(null);
+      setBackupMessage(`Import failed: ${result.error.message}`);
+      return;
+    }
+    await s.init();
+    setBackupBusy(null);
+    const r = result.value;
+    setBackupMessage(
+      `Imported. Groups +${r.groups.added}/~${r.groups.updated}/=${r.groups.skipped}, ` +
+      `tasks +${r.tasks.added}/~${r.tasks.updated}/=${r.tasks.skipped}, ` +
+      `notes +${r.notes.added}/~${r.notes.updated}/=${r.notes.skipped}, ` +
+      `wallpapers +${r.wallpaperBlobs.added}/~${r.wallpaperBlobs.updated}/=${r.wallpaperBlobs.skipped}, ` +
+      `main state ${r.mainState}.`,
+    );
+  };
+
   if (!s.ready) return <div className="p-8 text-muted">Loading...</div>;
 
   const blurPx = selectedGroup?.blur_enabled ? (selectedGroup.blur_strength ?? 0) : 0;
@@ -118,6 +197,7 @@ export function StackPage() {
           <div className="flex items-center gap-2 flex-wrap justify-end">
             <button className="btn-secondary" onClick={() => archiveRef.current?.scrollIntoView({ behavior: 'smooth' })}>Archive</button>
             <button className="btn-secondary" onClick={() => setShowWallpaper(true)}>Wallpaper</button>
+            <button className="btn-secondary" onClick={() => { setBackupMessage(null); setShowBackup(true); }}>Backup</button>
             <span className="pill">{s.syncHint}</span>
             <button className="btn-secondary" disabled title="Sign in to sync (optional)">Sign in to sync (optional)</button>
             <button className="btn-secondary wide:hidden" onClick={() => setNotesOpen(true)} aria-label="Open notes">Notes</button>
@@ -334,6 +414,43 @@ export function StackPage() {
               <input type="range" min={0} max={25} step={1} value={selectedGroup.blur_strength} disabled={!selectedGroup.blur_enabled} onChange={(e) => void s.updateWallpaperSettings({ blurEnabled: selectedGroup.blur_enabled, blurStrength: Number(e.target.value), darkening: selectedGroup.darkening })} />
             </label>
             {s.wallpaperObjectUrl && <img src={s.wallpaperObjectUrl} alt="Wallpaper preview" className="rounded-xl border border-border max-h-56 object-cover w-full" />}
+          </div>
+        </Modal>
+      )}
+      {showBackup && (
+        <Modal title="Backup (local JSON)" onClose={() => { if (!backupBusy) setShowBackup(false); }}>
+          <div className="space-y-4">
+            <p className="text-sm text-muted">
+              Export/import local data while signed out. No auth, no backend calls. Export format is versioned (`stacktasks-export` v1).
+            </p>
+            <div className="panel space-y-3">
+              <div className="font-medium">Export</div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={includeWallpaperBlobs} onChange={(e) => setIncludeWallpaperBlobs(e.target.checked)} />
+                Include wallpaper images (base64)
+              </label>
+              <p className="text-xs text-muted">
+                Data-only export is smaller. With wallpapers, export can be large; you will get a size warning above ~1 MB of image data.
+              </p>
+              <button className="btn" disabled={backupBusy !== null} onClick={() => void onExportBackup()}>
+                {backupBusy === 'export' ? 'Exporting...' : 'Export JSON'}
+              </button>
+            </div>
+            <div className="panel space-y-3">
+              <div className="font-medium">Import</div>
+              <p className="text-xs text-muted">
+                Import merges by record id. For same id, newer timestamp wins. Default group is never renamed or deleted. Import runs in a local DB transaction; invalid files do not wipe existing data.
+              </p>
+              <input ref={importRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => { const f = e.target.files?.[0] ?? null; void onPickImportFile(f); e.currentTarget.value = ''; }} />
+              <div className="flex gap-2 flex-wrap items-center">
+                <button className="btn-secondary" disabled={backupBusy !== null} onClick={() => importRef.current?.click()}>Choose backup file</button>
+                <span className="text-xs text-muted">{importFileName ?? 'No file selected'}</span>
+              </div>
+              <button className="btn" disabled={backupBusy !== null || !importText} onClick={() => void onImportBackup()}>
+                {backupBusy === 'import' ? 'Importing...' : 'Import JSON'}
+              </button>
+            </div>
+            {backupMessage && <div className="text-sm border border-border rounded-lg p-3 bg-panel2/60 whitespace-pre-wrap">{backupMessage}</div>}
           </div>
         </Modal>
       )}
