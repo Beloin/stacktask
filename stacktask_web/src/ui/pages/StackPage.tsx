@@ -5,6 +5,7 @@ import { DEFAULT_GROUP_ID } from '../../core/models';
 import { backupService } from '../../core/services';
 import { downloadTextFile } from '../../core/utils/download';
 import { Modal } from '../components/Modal';
+import { TaskMarkdown } from '../components/TaskMarkdown';
 import { useCardStack } from '../hooks/useCardStack';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
@@ -421,7 +422,14 @@ export function StackPage() {
           <div className="space-y-3">
             <div><div className="text-xs text-muted">Title</div><div className="text-lg font-semibold">{detail.title}</div></div>
             <div className="flex gap-2 flex-wrap"><span className="pill">{detail.tag}</span>{detail.time_estimate && <span className="pill">{detail.time_estimate}</span>}<span className="pill">priority {detail.priority}</span><span className="pill">{detail.status}</span></div>
-            <div><div className="text-xs text-muted">Description</div><div className="whitespace-pre-wrap text-sm mt-1">{detail.description || 'No description.'}</div></div>
+            <div>
+              <div className="text-xs text-muted">Description</div>
+              {detail.description.trim() ? (
+                <TaskMarkdown text={detail.description} className="mt-1" />
+              ) : (
+                <div className="text-sm text-muted mt-1">No description.</div>
+              )}
+            </div>
             <div className="text-xs text-muted">Created {new Date(detail.created_at).toLocaleString()}</div>
             <div className="flex gap-2 justify-end">
               <button className="btn-secondary" onClick={() => { setEditing(detail); setDetail(null); }}>Edit</button>
