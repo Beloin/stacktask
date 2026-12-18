@@ -52,6 +52,7 @@ describe('SyncService offline/online transitions', () => {
 
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error('net down'))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     const waiters: Array<() => void> = [];
     let now = 0;
@@ -68,14 +69,16 @@ describe('SyncService offline/online transitions', () => {
     await new Promise((r) => setTimeout(r, 120));
     await Promise.resolve();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(svc.getState().status).toBe('synced');
     expect(svc.getState().pendingRetryAt).toBeNull();
   });
 
   it('follower does not run sync; leader can run after promotion', async () => {
     await db.group_sync.put({ local_group_id: DEFAULT_GROUP_ID, server_group_id: 'srv-default', cursor: 0, last_task_order: '[]', last_note_order: '[]' });
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     const svc = new SyncService({ client: new SyncClient('https://api.test', fetchMock as any), isOnline: () => true });
     svc.setLeader(false);
     const r1 = await svc.syncAll();
@@ -86,7 +89,7 @@ describe('SyncService offline/online transitions', () => {
     svc.setLeader(true);
     const r2 = await svc.syncAll();
     expect(r2.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(svc.getState().status).toBe('synced');
   });
 });

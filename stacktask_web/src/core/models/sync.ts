@@ -118,8 +118,16 @@ export interface AuthUser {
   name?: string;
 }
 
+export interface AuthTokensPair {
+  access_token: string;
+  refresh_token: string;
+  token_type?: string;
+  expires_in?: number;
+}
+
 export interface AuthTokensResponse {
   access_token: string;
   refresh_token: string;
   user?: AuthUser;
+  tokens?: AuthTokensPair;
 }

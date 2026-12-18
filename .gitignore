@@ -3,6 +3,8 @@ stacktask_web/node_modules/
 stacktask_web/dist/
 stacktask_web/.vite/
 stacktask_web/coverage/
+stacktask_web/cypress/downloads/
+stacktask_web/cypress/screenshots/
 stacktask_web/playwright-report/
 stacktask_web/test-results/
 

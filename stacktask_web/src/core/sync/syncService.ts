@@ -39,7 +39,7 @@ function asNoteWire(change: SyncChange): Note | null {
 function taskFromWire(w: TaskWire, groupId: string): TaskCard {
   return {
     id: w.id,
-    group_id: w.group_id ?? groupId,
+    group_id: groupId,
     title: w.title,
     description: w.description ?? '',
     tag: w.tag,
@@ -53,7 +53,7 @@ function taskFromWire(w: TaskWire, groupId: string): TaskCard {
 function noteFromWire(w: NoteWire, groupId: string): Note {
   return {
     id: w.id,
-    group_id: w.group_id ?? groupId,
+    group_id: groupId,
     title: w.title,
     content: w.content ?? '',
     position: w.position ?? 0,
@@ -267,7 +267,7 @@ export class SyncService {
         // continue; sync may still map later
       }
     }
-    return this.syncAll();
+    return this.syncAll({ reconcileGroups: false });
   }
 
   async logout(): Promise<void> {
@@ -350,7 +350,7 @@ export class SyncService {
     });
   }
 
-  async syncAll(): Promise<Result<void, ErrorCode>> {
+  async syncAll(options: { reconcileGroups?: boolean } = {}): Promise<Result<void, ErrorCode>> {
     if (!authStore.isSignedIn()) {
       this.setState({ status: 'signed_out', message: 'Sign in to sync (optional)' });
       return ok(undefined);
@@ -367,6 +367,21 @@ export class SyncService {
 
     this.syncPromise = (async () => {
       this.setState({ status: 'syncing', online: true, message: this.retryAttempt > 0 ? `Syncing (retry ${this.retryAttempt}/${this.maxRetries})...` : 'Syncing...', pendingRetryAt: null });
+      if (options.reconcileGroups !== false) {
+        const reconcile = await this.reconcileGroups();
+        if (!reconcile.ok) {
+          if (reconcile.error.code === 'auth_error') {
+            this.clearRetryTimer();
+            this.pendingRetry = false;
+            this.retryAttempt = 0;
+            authStore.clearSession();
+            this.setState({ status: 'local_only', message: 'Signed out (session expired). Local data kept.', pendingRetryAt: null });
+            return ok(undefined);
+          }
+          this.handleSyncFailure(reconcile.error);
+          return reconcile;
+        }
+      }
       const groups = await groupRepository.list();
       if (!groups.ok) { this.handleSyncFailure(groups.error); return groups; }
       for (const group of groups.value) {

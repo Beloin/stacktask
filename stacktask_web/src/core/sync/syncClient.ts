@@ -16,7 +16,7 @@ interface RequestOptions {
 }
 
 export class SyncClient {
-  constructor(private readonly baseUrl: string, private readonly fetchImpl: typeof fetch = fetch) {}
+  constructor(private readonly baseUrl: string, private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)) {}
 
   private url(path: string) {
     const base = this.baseUrl.replace(/\/+$/, '');
@@ -25,11 +25,24 @@ export class SyncClient {
   }
 
   async loginWithGoogle(idToken: string): Promise<Result<AuthTokensResponse, ErrorCode>> {
-    return this.request<AuthTokensResponse>('/auth/google', { method: 'POST', body: { id_token: idToken } });
+    const res = await this.request<any>('/auth/google', { method: 'POST', body: { id_token: idToken } });
+    if (!res.ok) return res as Result<AuthTokensResponse, ErrorCode>;
+    const payload = res.value?.tokens ?? res.value;
+    if (!payload?.access_token || !payload?.refresh_token) {
+      return err(networkError('Invalid login response'));
+    }
+    const user = res.value?.user ?? payload.user;
+    return ok({ access_token: payload.access_token, refresh_token: payload.refresh_token, user });
   }
 
   async refresh(refreshToken: string): Promise<Result<AuthTokensResponse, ErrorCode>> {
-    return this.request<AuthTokensResponse>('/auth/refresh', { method: 'POST', body: { refresh_token: refreshToken } });
+    const res = await this.request<any>('/auth/refresh', { method: 'POST', body: { refresh_token: refreshToken } });
+    if (!res.ok) return res as Result<AuthTokensResponse, ErrorCode>;
+    const payload = res.value?.tokens ?? res.value;
+    if (!payload?.access_token || !payload?.refresh_token) {
+      return err(networkError('Invalid refresh response'));
+    }
+    return ok({ access_token: payload.access_token, refresh_token: payload.refresh_token, user: res.value?.user });
   }
 
   async logout(refreshToken: string): Promise<Result<void, ErrorCode>> {
