@@ -1,0 +1,146 @@
+export {};
+
+interface SessionUser {
+  id: string;
+  email: string;
+  name: string;
+}
+
+interface SessionTokens {
+  access_token: string;
+  refresh_token: string;
+  user: SessionUser;
+  default_group_id: string;
+}
+
+type E2EBridge = {
+  setSession?: (tokens: { access_token: string; refresh_token: string; user?: SessionUser }) => void;
+  clearSession?: () => void;
+  closeDb?: () => void;
+};
+
+async function wipeBrowserState(win: Window): Promise<void> {
+  win.localStorage.clear();
+  win.sessionStorage.clear();
+  await (win as Window & { __STACKTASK_E2E__?: E2EBridge }).__STACKTASK_E2E__?.closeDb?.();
+  const names = win.indexedDB.databases
+    ? (await win.indexedDB.databases()).map((d) => d.name).filter((name): name is string => !!name)
+    : ['stacktasks'];
+  await Promise.all(
+    names.map(
+      (name) =>
+        new Promise<void>((resolve, reject) => {
+          const req = win.indexedDB.deleteDatabase(name);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error ?? new Error(`Failed to delete IndexedDB ${name}`));
+          req.onblocked = () => reject(new Error(`IndexedDB ${name} delete blocked`));
+        }),
+    ),
+  );
+}
+
+Cypress.Commands.add('clearAppState', () => {
+  cy.visit('/');
+  cy.window({ log: false }).then(async (win) => {
+    await wipeBrowserState(win);
+  });
+  cy.reload();
+});
+
+Cypress.Commands.add('seedSignedInSession', (user?: SessionUser) => {
+  return cy.task<SessionTokens>('seedSession', user).then((tokens: SessionTokens) => cy.wrap(tokens));
+});
+
+Cypress.Commands.add('visitWithSession', (tokens: SessionTokens, path = '/') => {
+  cy.clearAppState();
+  cy.visit(path, {
+    onBeforeLoad(win) {
+      win.localStorage.setItem('stacktasks_refresh_token', tokens.refresh_token);
+      win.localStorage.setItem('stacktasks_user', JSON.stringify(tokens.user));
+    },
+  });
+  cy.window().then((win) => {
+    const bridge = (win as Window & { __STACKTASK_E2E__?: E2EBridge }).__STACKTASK_E2E__;
+    bridge?.setSession?.({
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      user: tokens.user,
+    });
+  });
+  return cy.wrap(tokens);
+});
+
+Cypress.Commands.add('visitSignedIn', (user?: SessionUser, path = '/') => {
+  return cy.task<SessionTokens>('seedSession', user).then((tokens: SessionTokens) => {
+    return cy.visitWithSession(tokens, path);
+  });
+});
+
+Cypress.Commands.add('openGroups', () => {
+  cy.get('body').then(($body) => {
+    const button = $body.find('button:contains("Groups"):visible').first();
+    if (button.length) cy.wrap(button).click();
+  });
+});
+
+Cypress.Commands.add('openNotes', () => {
+  cy.get('body').then(($body) => {
+    const button = $body.find('button:contains("Notes"):visible').first();
+    if (button.length) cy.wrap(button).click();
+  });
+});
+
+Cypress.Commands.add('addTask', (title: string, description = '') => {
+  cy.contains('button', 'Add task').first().click();
+  cy.get('[role="dialog"] form').filter(':visible').first().within(() => {
+    cy.get('input').eq(0).clear().type(title);
+    if (description) cy.get('textarea').clear().type(description);
+    cy.contains('button', 'Add task').click();
+  });
+  cy.contains('h3', title).should('be.visible');
+});
+
+Cypress.Commands.add('editTask', (currentTitle: string, nextTitle: string) => {
+  cy.contains('article', currentTitle).within(() => {
+    cy.contains('button', 'Edit').click();
+  });
+  cy.get('[role="dialog"] form').filter(':visible').first().within(() => {
+    cy.get('input').eq(0).clear().type(nextTitle);
+    cy.contains('button', 'Save task').click();
+  });
+  cy.contains('h3', nextTitle).should('be.visible');
+});
+
+Cypress.Commands.add('addNote', (title: string, content = '') => {
+  cy.contains('h2', 'Notes').parents('aside').within(() => {
+    cy.contains('button', 'Add').click();
+    cy.get('form').filter(':visible').first().within(() => {
+      cy.get('input').eq(0).clear().type(title);
+      if (content) cy.get('textarea').clear().type(content);
+      cy.contains('button', 'Create').click();
+    });
+  });
+  cy.contains('aside .font-medium', title).should('be.visible');
+});
+
+Cypress.Commands.add('syncNow', () => {
+  cy.contains('button', /Sync now|Ask leader to sync/).click();
+  cy.contains('synced: Synced', { timeout: 20000 }).should('be.visible');
+});
+
+declare global {
+  namespace Cypress {
+    interface Chainable {
+      clearAppState(): Chainable<void>;
+      seedSignedInSession(user?: SessionUser): Chainable<SessionTokens>;
+      visitWithSession(tokens: SessionTokens, path?: string): Chainable<SessionTokens>;
+      visitSignedIn(user?: SessionUser, path?: string): Chainable<SessionTokens>;
+      openGroups(): Chainable<void>;
+      openNotes(): Chainable<void>;
+      addTask(title: string, description?: string): Chainable<void>;
+      editTask(currentTitle: string, nextTitle: string): Chainable<void>;
+      addNote(title: string, content?: string): Chainable<void>;
+      syncNow(): Chainable<void>;
+    }
+  }
+}
