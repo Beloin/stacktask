@@ -123,9 +123,31 @@ Cypress.Commands.add('addNote', (title: string, content = '') => {
   cy.contains('aside .font-medium', title).should('be.visible');
 });
 
+Cypress.Commands.add('openConnection', () => {
+  cy.get('body').then(($body) => {
+    if ($body.find('.connection-popover').length === 0) {
+      cy.get('button[aria-label="Connection status"]').click();
+    }
+  });
+});
+
+Cypress.Commands.add('selectArchive', () => {
+  cy.openGroups();
+  cy.get('button[aria-label="Open archive"]').click();
+  cy.contains('h1', 'Archive').should('be.visible');
+});
+
+Cypress.Commands.add('createGroup', (name: string) => {
+  cy.openGroups();
+  cy.get('button[aria-label="Add group"]').click();
+  cy.get('input[aria-label="New group"]').type(`${name}{enter}`);
+  cy.contains('.group-row', name).should('be.visible');
+});
+
 Cypress.Commands.add('syncNow', () => {
+  cy.openConnection();
   cy.contains('button', /Sync now|Ask leader to sync/).click();
-  cy.contains('synced: Synced', { timeout: 20000 }).should('be.visible');
+  cy.contains('Online — synced just now', { timeout: 20000 }).should('be.visible');
 });
 
 declare global {
@@ -137,6 +159,9 @@ declare global {
       visitSignedIn(user?: SessionUser, path?: string): Chainable<SessionTokens>;
       openGroups(): Chainable<void>;
       openNotes(): Chainable<void>;
+      openConnection(): Chainable<void>;
+      selectArchive(): Chainable<void>;
+      createGroup(name: string): Chainable<void>;
       addTask(title: string, description?: string): Chainable<void>;
       editTask(currentTitle: string, nextTitle: string): Chainable<void>;
       addNote(title: string, content?: string): Chainable<void>;

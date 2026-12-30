@@ -4,4 +4,3 @@ export * from './noteService';
 export * from './stateService';
 export * from './fileService';
 export * from './wallpaperService';
-export * from './backupService';

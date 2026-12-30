@@ -27,7 +27,8 @@ describe('app <-> backend integration', () => {
       expect(res.headers['access-control-allow-methods']).to.contain('GET');
     });
 
-    cy.contains('Local only').should('be.visible');
+    cy.openConnection();
+    cy.contains('Online — signed out, data stored locally').should('be.visible');
     cy.addTask('Local after 401');
     cy.contains('h3', 'Local after 401').should('be.visible');
   });
@@ -40,9 +41,12 @@ describe('app <-> backend integration', () => {
       },
     });
 
+    cy.openConnection();
+    cy.get('.connection-popover').should('be.visible').invoke('text').then((t) => { expect(t).to.include('Online — signed out, data stored locally'); });
     cy.contains('Signed out (session expired). Local data kept.').should('exist');
     cy.addTask('Still local');
     cy.contains('h3', 'Still local').should('be.visible');
-    cy.contains('Local only').should('exist');
+    cy.openConnection();
+    cy.contains('Online — signed out, data stored locally').should('be.visible');
   });
 });
