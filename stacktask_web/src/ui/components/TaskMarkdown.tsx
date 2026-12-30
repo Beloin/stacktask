@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Components } from 'react-markdown';
@@ -50,7 +51,7 @@ const components: Components = {
   },
   h1(props) { return <h1 className="mt-3 mb-2 text-xl font-semibold">{props.children}</h1>; },
   h2(props) { return <h2 className="mt-3 mb-2 text-lg font-semibold">{props.children}</h2>; },
-  h3(props) { return <h3 className="mt-2 mb-1 text-base font-semibold">{props.children}</h3>; },
+  h3(props: { children?: ReactNode }) { return <h3 className="mt-2 mb-1 text-base font-semibold">{props.children}</h3>; },
   hr() { return <hr className="my-3 border-border" />; },
 };
 
