@@ -25,8 +25,12 @@ export const taskService = {
     return taskRepository.listByGroup(groupId, 'doing');
   },
 
-  async listArchive(groupId: string, status: TaskStatus) {
-    return taskRepository.listByGroup(groupId, status);
+  async listArchive(groupId: string | null, status: TaskStatus) {
+    return taskRepository.listByStatus(status, groupId);
+  },
+
+  async countArchiveAll() {
+    return taskRepository.countArchive();
   },
 
   async create(input: CreateTaskInput): Promise<Result<TaskCard, ErrorCode>> {

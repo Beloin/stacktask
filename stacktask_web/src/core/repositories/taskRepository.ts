@@ -42,6 +42,25 @@ export const taskRepository = {
     }
   },
 
+  async listByStatus(status: TaskStatus, groupId?: string | null): Promise<Result<TaskCard[], ErrorCode>> {
+    try {
+      const rows = groupId
+        ? await db.tasks.where('[group_id+status+position]').between([groupId, status, -Infinity], [groupId, status, Infinity]).sortBy('position')
+        : await db.tasks.where('status').equals(status).sortBy('position');
+      return ok(rows);
+    } catch (e) {
+      return err(dbError(`Failed to list tasks: ${String(e)}`));
+    }
+  },
+
+  async countArchive(): Promise<Result<number, ErrorCode>> {
+    try {
+      return ok(await db.tasks.where('status').anyOf('done', 'ignored').count());
+    } catch (e) {
+      return err(dbError(`Failed to count archived tasks: ${String(e)}`));
+    }
+  },
+
   async listAllByGroup(groupId: string): Promise<Result<TaskCard[], ErrorCode>> {
     try {
       const rows = await db.tasks.where('group_id').equals(groupId).sortBy('position');

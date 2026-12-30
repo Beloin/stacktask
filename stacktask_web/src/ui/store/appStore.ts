@@ -11,6 +11,7 @@ interface AppState {
   archiveStatus: TaskStatus;
   archiveGroupFilter: string | null;
   archive: TaskCard[];
+  archiveTotalCount: number;
   notes: Note[];
   error: string | null;
   syncHint: string;
@@ -49,13 +50,14 @@ interface AppState {
 }
 
 async function loadAll(selectedGroupId: string, archiveStatus: TaskStatus, archiveGroupFilter: string | null) {
-  const [groupsRes, doingRes, archiveRes, notesRes] = await Promise.all([
+  const [groupsRes, doingRes, archiveRes, notesRes, archiveCountRes] = await Promise.all([
     groupService.list(),
     taskService.listDoing(selectedGroupId),
-    taskService.listArchive(archiveGroupFilter ?? selectedGroupId, archiveStatus),
+    taskService.listArchive(archiveGroupFilter, archiveStatus),
     noteService.list(selectedGroupId),
+    taskService.countArchiveAll(),
   ]);
-  return { groupsRes, doingRes, archiveRes, notesRes };
+  return { groupsRes, doingRes, archiveRes, notesRes, archiveCountRes };
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -66,6 +68,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   archiveStatus: 'done',
   archiveGroupFilter: null,
   archive: [],
+  archiveTotalCount: 0,
   notes: [],
   error: null,
   syncHint: 'Sign in to sync (optional)',
@@ -77,7 +80,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const selectedGroupId = stateRes.ok && stateRes.value.selected_group_id ? stateRes.value.selected_group_id : DEFAULT_GROUP_ID;
     const archiveGroupFilter = stateRes.ok ? stateRes.value.archive_group_filter : null;
     const archiveStatus: TaskStatus = 'done';
-    const { groupsRes, doingRes, archiveRes, notesRes } = await loadAll(selectedGroupId, archiveStatus, archiveGroupFilter);
+    const { groupsRes, doingRes, archiveRes, notesRes, archiveCountRes } = await loadAll(selectedGroupId, archiveStatus, archiveGroupFilter);
     const groups = groupsRes.ok ? groupsRes.value : [];
     const selectedGroup = groups.find((g) => g.id === selectedGroupId) ?? groups[0];
     let wallpaperObjectUrl: string | null = null;
@@ -93,6 +96,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       groups,
       doing: doingRes.ok ? doingRes.value : [],
       archive: archiveRes.ok ? archiveRes.value : [],
+      archiveTotalCount: archiveCountRes.ok ? archiveCountRes.value : 0,
       notes: notesRes.ok ? notesRes.value : [],
       wallpaperObjectUrl,
       error: !groupsRes.ok ? groupsRes.error.message : !doingRes.ok ? doingRes.error.message : !archiveRes.ok ? archiveRes.error.message : !notesRes.ok ? notesRes.error.message : null,
@@ -101,11 +105,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   refresh: async () => {
     const { selectedGroupId, archiveStatus, archiveGroupFilter } = get();
-    const { groupsRes, doingRes, archiveRes, notesRes } = await loadAll(selectedGroupId, archiveStatus, archiveGroupFilter);
+    const { groupsRes, doingRes, archiveRes, notesRes, archiveCountRes } = await loadAll(selectedGroupId, archiveStatus, archiveGroupFilter);
     set({
       groups: groupsRes.ok ? groupsRes.value : get().groups,
       doing: doingRes.ok ? doingRes.value : get().doing,
       archive: archiveRes.ok ? archiveRes.value : get().archive,
+      archiveTotalCount: archiveCountRes.ok ? archiveCountRes.value : get().archiveTotalCount,
       notes: notesRes.ok ? notesRes.value : get().notes,
       error: !groupsRes.ok ? groupsRes.error.message : !doingRes.ok ? doingRes.error.message : !archiveRes.ok ? archiveRes.error.message : !notesRes.ok ? notesRes.error.message : null,
     });

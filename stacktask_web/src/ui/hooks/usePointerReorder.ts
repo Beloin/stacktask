@@ -8,8 +8,8 @@ interface DragState {
   pointerId: number;
   startX: number;
   startY: number;
-  el: HTMLElement;
-  rect: DOMRect;
+  cards: HTMLElement[];
+  slots: DOMRect[];
   dragging: boolean;
   over: number | null;
 }
@@ -36,73 +36,94 @@ export function usePointerReorder(options: {
     const el = target.closest<HTMLElement>(itemSelector);
     if (!el || !container.contains(el)) return;
     const index = Number(el.getAttribute(indexAttr));
-    if (!Number.isInteger(index) || index < 0) return;
+    const cards = Array.from(container.querySelectorAll<HTMLElement>(itemSelector));
+    if (!Number.isInteger(index) || index < 0 || index >= cards.length) return;
 
-    dragRef.current = { index, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, el, rect: el.getBoundingClientRect(), dragging: false, over: null };
+    const slots = cards.map((card) => card.getBoundingClientRect());
+    dragRef.current = { index, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, cards, slots, dragging: false, over: index };
 
-    const cleanup = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
-      const drag = dragRef.current;
-      if (drag) {
-        drag.el.classList.remove(dragClass);
-        drag.el.style.removeProperty('transform');
-      }
+    const resetVisuals = () => {
+      drag.cards.forEach((card) => {
+        card.classList.remove(dragClass, 'reorder-shift');
+        card.style.removeProperty('transform');
+      });
       document.body.classList.remove('dragging-card');
-      setDragIndex(null);
-      setOverIndex(null);
-      dragRef.current = null;
     };
 
-    const onMove = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
-      if (!drag.dragging) {
-        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-        drag.dragging = true;
-        drag.el.classList.add(dragClass);
-        document.body.classList.add('dragging-card');
-        setDragIndex(drag.index);
-      }
-      drag.el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+    const drag = dragRef.current;
 
-      let closest: number | null = null;
+    const onMove = (event: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      const dx = event.clientX - current.startX;
+      const dy = event.clientY - current.startY;
+      if (!current.dragging) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        current.dragging = true;
+        current.cards[current.index].classList.add(dragClass);
+        current.cards.forEach((card, i) => { if (i !== current.index) card.classList.add('reorder-shift'); });
+        document.body.classList.add('dragging-card');
+        setDragIndex(current.index);
+      }
+
+      let to = current.index;
       let best = Infinity;
-      const r = drag.rect;
-      const insideOwnCard = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
-      if (!insideOwnCard) {
-        const cards = container.querySelectorAll<HTMLElement>(itemSelector);
-        cards.forEach((card, i) => {
-          if (i === drag.index) return;
-          const rect = card.getBoundingClientRect();
-          const dist = Math.hypot(event.clientX - (rect.left + rect.width / 2), event.clientY - (rect.top + rect.height / 2));
-          if (dist < best) {
-            best = dist;
-            closest = i;
-          }
-        });
+      current.slots.forEach((slot, i) => {
+        const dist = Math.hypot(event.clientX - (slot.left + slot.width / 2), event.clientY - (slot.top + slot.height / 2));
+        if (dist < best) {
+          best = dist;
+          to = i;
+        }
+      });
+      if (to !== current.over) {
+        current.over = to;
+        setOverIndex(to === current.index ? null : to);
       }
-      if (closest !== drag.over) {
-        drag.over = closest;
-        setOverIndex(closest === drag.index ? null : closest);
-      }
+
+      current.cards.forEach((card, i) => {
+        if (i === current.index) {
+          card.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+          return;
+        }
+        let targetSlot = i;
+        if (current.index < to && i > current.index && i <= to) targetSlot = i - 1;
+        else if (current.index > to && i >= to && i < current.index) targetSlot = i + 1;
+        const shiftX = current.slots[targetSlot].left - current.slots[i].left;
+        const shiftY = current.slots[targetSlot].top - current.slots[i].top;
+        card.style.transform = shiftX || shiftY ? `translate3d(${shiftX}px, ${shiftY}px, 0)` : '';
+      });
     };
 
     const onUp = (event: PointerEvent) => {
-      const drag = dragRef.current;
-      if (!drag || event.pointerId !== drag.pointerId) return;
-      const shouldReorder = drag.dragging && drag.over !== null && drag.over !== drag.index;
-      const from = drag.index;
-      const to = drag.over;
-      cleanup();
-      if (shouldReorder) onReorder(from, to!);
+      const current = dragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      const shouldReorder = current.dragging && current.over !== null && current.over !== current.index;
+      const from = current.index;
+      const to = current.over;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragRef.current = null;
+      setDragIndex(null);
+      setOverIndex(null);
+      if (shouldReorder) {
+        onReorder(from, to!);
+        requestAnimationFrame(resetVisuals);
+      } else {
+        resetVisuals();
+      }
     };
 
     const onCancel = (event: PointerEvent) => {
-      if (dragRef.current?.pointerId === event.pointerId) cleanup();
+      if (dragRef.current?.pointerId === event.pointerId) {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onCancel);
+        dragRef.current = null;
+        setDragIndex(null);
+        setOverIndex(null);
+        resetVisuals();
+      }
     };
 
     window.addEventListener('pointermove', onMove);

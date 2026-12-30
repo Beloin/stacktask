@@ -87,13 +87,31 @@ describe('signed-out local flows', () => {
       cy.contains('button', 'Complete').click();
     });
 
+    cy.get('button[aria-label="Open archive"]').should('contain.text', '2');
+
     cy.selectArchive();
-    cy.get('select[aria-label="Archive group filter"]').select('Current group');
+    cy.get('select[aria-label="Archive group filter"]').should('have.value', '');
     cy.contains('article', 'Work done').should('be.visible');
-    cy.contains('article', 'Default done').should('not.exist');
+    cy.contains('article', 'Default done').should('be.visible');
+    cy.get('select[aria-label="Archive group filter"]').select('All groups');
+    cy.contains('article', 'Work done').should('be.visible');
+    cy.contains('article', 'Default done').should('be.visible');
     cy.get('select[aria-label="Archive group filter"]').select('Default');
     cy.contains('article', 'Default done').should('be.visible');
     cy.contains('article', 'Work done').should('not.exist');
+    cy.get('select[aria-label="Archive group filter"]').select('Work');
+    cy.contains('article', 'Work done').should('be.visible');
+    cy.contains('article', 'Default done').should('not.exist');
+
+    cy.get('select[aria-label="Archive group filter"]').select('All groups');
+    cy.get('select[aria-label="Archive status"]').select('ignored');
+    cy.get('button[aria-label="Open archive"]').should('contain.text', '2');
+    cy.contains('.group-row', 'Work').find('button').first().click();
+    cy.addTask('Work ignored');
+    cy.contains('article', 'Work ignored').within(() => {
+      cy.contains('button', 'Ignore').click();
+    });
+    cy.get('button[aria-label="Open archive"]').should('contain.text', '3');
   });
 
   it('reorders tasks and notes', () => {

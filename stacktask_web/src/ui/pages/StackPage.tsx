@@ -221,7 +221,7 @@ export function StackPage() {
                       onClick={() => { setView('archive'); setGroupsOpen(false); }}
                     >
                       <span>Archive</span>
-                      <span className="text-xs text-muted">{s.archive.length}</span>
+                      <span className="text-xs text-muted">{s.archiveTotalCount}</span>
                     </button>
                   </div>
                 )}
@@ -285,7 +285,7 @@ export function StackPage() {
                       <option value="ignored">Ignored</option>
                     </select>
                     <select className="input !w-auto" value={s.archiveGroupFilter ?? ''} aria-label="Archive group filter" onChange={(e) => void s.setArchiveGroupFilter(e.target.value || null)}>
-                      <option value="">Current group</option>
+                      <option value="">All groups</option>
                       {s.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                     </select>
                   </div>
