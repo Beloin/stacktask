@@ -213,18 +213,20 @@ export function StackPage() {
                     </div>
                   </form>
                 ) : (
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
                     <button className="btn-quiet text-left" aria-label="Add group" onClick={() => { setRenameId(null); setAddingGroup(true); }}>+ Add group</button>
-                    <button
-                      className={`btn-quiet flex items-center gap-1.5 ${view === 'archive' ? 'text-accent font-semibold bg-accent-soft hover:bg-accent-soft' : ''}`}
-                      aria-label="Open archive"
-                      onClick={() => { setView('archive'); setGroupsOpen(false); }}
-                    >
-                      <span>Archive</span>
-                      <span className="text-xs text-muted">{s.archiveTotalCount}</span>
-                    </button>
                   </div>
                 )}
+                <div>
+                  <button
+                    className={`btn-quiet w-full flex items-center gap-1.5 ${view === 'archive' ? 'text-accent font-semibold bg-accent-soft hover:bg-accent-soft' : ''}`}
+                    aria-label="Open archive"
+                    onClick={() => { setView('archive'); setGroupsOpen(false); }}
+                  >
+                    <span>Archive</span>
+                    <span className="text-xs text-muted">{s.archiveTotalCount}</span>
+                  </button>
+                </div>
               </div>
               <div className="border-t border-border pt-3">
                 <button className="btn-quiet w-full text-left" onClick={() => setShowWallpaper(true)}>Wallpaper</button>

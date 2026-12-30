@@ -135,6 +135,11 @@ Cypress.Commands.add('selectArchive', () => {
   cy.openGroups();
   cy.get('header button[aria-label="Open archive"]').should('not.exist');
   cy.get('button[aria-label="Open archive"]').closest('nav[aria-label="Groups"]').should('not.exist');
+  cy.get('button[aria-label="Add group"]').then(($add) => {
+    cy.get('button[aria-label="Open archive"]').then(($archive) => {
+      expect($add[0].compareDocumentPosition($archive[0]) & Node.DOCUMENT_POSITION_FOLLOWING).to.be.greaterThan(0);
+    });
+  });
   cy.get('button[aria-label="Open archive"]').click();
   cy.contains('h1', 'Archive').should('be.visible');
 });
