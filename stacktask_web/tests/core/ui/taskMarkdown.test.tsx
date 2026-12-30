@@ -62,4 +62,15 @@ describe('TaskMarkdown', () => {
     render(<TaskMarkdown text={'Just plain text line'} />);
     expect(screen.getByText('Just plain text line')).toBeInTheDocument();
   });
+
+  it('compact variant renders inline markdown without block code or large headings', () => {
+    const { container } = render(<TaskMarkdown compact text={'**bold** `npm test` [docs](https://example.com)\n\n```ts\nconst x = 1;\n```\n\n# Heading'} />);
+    expect(container.firstElementChild).toHaveClass('task-markdown-compact');
+    expect(screen.getByText('bold').tagName).toBe('STRONG');
+    expect(screen.getByText('npm test').tagName).toBe('CODE');
+    expect(screen.getByRole('link', { name: 'docs' })).toHaveAttribute('href', 'https://example.com');
+    expect(container.querySelector('pre')).toBeNull();
+    expect(container.querySelector('h1')).toHaveClass('text-sm');
+    expect(screen.getByText(/const x = 1/).tagName).toBe('CODE');
+  });
 });

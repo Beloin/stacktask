@@ -70,6 +70,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .wallpaper-image { @apply absolute inset-0 bg-cover bg-center; }
 .wallpaper-scrim { @apply absolute inset-0; }
 .drawer-backdrop { @apply fixed inset-0 z-20; background: rgba(9,30,66,0.4); }
+.task-markdown-compact { max-height: 4.5rem; overflow: hidden; }
+.switch-loader { @apply flex items-center gap-2 mb-4 rounded-md px-3 py-2 text-xs text-muted; background: var(--panel); border: 1px solid var(--border); }
+.switch-spinner { @apply inline-block w-3.5 h-3.5 rounded-full border-2; border-color: var(--border); border-top-color: var(--accent); animation: switch-spin 0.7s linear infinite; }
+@keyframes switch-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 899px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }

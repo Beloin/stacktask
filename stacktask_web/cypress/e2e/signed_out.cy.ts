@@ -132,4 +132,19 @@ describe('signed-out local flows', () => {
     });
     cy.contains('aside .font-medium', 'Note B edited').should('not.exist');
   });
+
+  it('renders markdown inline in task cards and notes list', () => {
+    cy.addTask('Markdown task', '**bold** and `inline` and [docs](https://example.com)');
+    cy.contains('article', 'Markdown task').within(() => {
+      cy.get('.task-markdown-compact strong').should('have.text', 'bold');
+      cy.get('.task-markdown-compact code').should('have.text', 'inline');
+      cy.get('.task-markdown-compact a').should('have.attr', 'href', 'https://example.com').and('have.text', 'docs');
+    });
+
+    cy.addNote('Markdown note', '*italic* and `note-code`');
+    cy.contains('aside .font-medium', 'Markdown note').parents('.subcard').first().within(() => {
+      cy.get('.task-markdown-compact em').should('have.text', 'italic');
+      cy.get('.task-markdown-compact code').should('have.text', 'note-code');
+    });
+  });
 });

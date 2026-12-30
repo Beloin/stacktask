@@ -62,7 +62,9 @@ export function StackPage() {
   const [notesOpen, setNotesOpen] = useState(false);
   const [showWallpaper, setShowWallpaper] = useState(false);
   const [view, setView] = useState<'tasks' | 'archive'>('tasks');
+  const [switchingGroup, setSwitchingGroup] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const switchTimer = useRef<number | null>(null);
   const wide = useWideLayout();
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,6 +90,23 @@ export function StackPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => () => {
+    if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+  }, []);
+
+  const switchGroup = (groupId: string) => {
+    if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+    setView('tasks');
+    setGroupsOpen(false);
+    setSwitchingGroup(false);
+    switchTimer.current = window.setTimeout(() => setSwitchingGroup(true), 500);
+    void s.selectGroup(groupId).finally(() => {
+      if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+      switchTimer.current = null;
+      setSwitchingGroup(false);
+    });
+  };
 
   const selectedGroup = useMemo(() => s.groups.find((g) => g.id === s.selectedGroupId) ?? s.groups[0], [s.groups, s.selectedGroupId]);
 
@@ -138,7 +157,7 @@ export function StackPage() {
               <nav className="space-y-0.5" aria-label="Groups">
                 {s.groups.map((g) => (
                   <div key={g.id} className={`group-row ${view === 'tasks' && s.selectedGroupId === g.id ? 'group-row-active' : ''}`}>
-                    <button className="text-left flex-1 truncate" onClick={() => { void s.selectGroup(g.id); setView('tasks'); setGroupsOpen(false); }}>{g.name}</button>
+                    <button className="text-left flex-1 truncate" onClick={() => switchGroup(g.id)}>{g.name}</button>
                     {g.id !== DEFAULT_GROUP_ID && (
                       <div className="flex gap-0.5 shrink-0">
                         <button className="icon-btn" title="Rename group" onClick={() => { setRenameId(g.id); setRenameName(g.name); setAddingGroup(false); }}>✎</button>
@@ -205,6 +224,12 @@ export function StackPage() {
                   </div>
                   <button className="btn" onClick={() => { setEditing(null); setShowAdd(true); }}>Add task</button>
                 </div>
+                {switchingGroup && (
+                  <div className="switch-loader" role="status" aria-label="Loading group">
+                    <span className="switch-spinner" aria-hidden="true" />
+                    <span>Loading group...</span>
+                  </div>
+                )}
                 {s.doing.length === 0 ? (
                   <div className="panel text-sm text-muted">No tasks yet. Add one to get started.</div>
                 ) : (
@@ -222,7 +247,7 @@ export function StackPage() {
                           <span className="pill">{task.tag}</span>
                           <span className="pill">Priority {task.priority}</span>
                         </div>
-                        {task.description && <p className="text-sm text-muted whitespace-pre-wrap line-clamp-3">{task.description}</p>}
+                        {task.description && <TaskMarkdown text={task.description} compact />}
                         <div className="flex gap-1 flex-wrap pt-2 border-t border-border">
                           <button className="btn-quiet text-xs" onClick={() => setDetail(task)}>Details</button>
                           <button className="btn-quiet text-xs" onClick={() => { setShowAdd(false); setEditing(task); }}>Edit</button>
@@ -264,7 +289,7 @@ export function StackPage() {
                           <span className="pill">{task.tag}</span>
                           <span className="pill">{task.status}</span>
                         </div>
-                        {task.description && <p className="text-sm text-muted whitespace-pre-wrap line-clamp-2">{task.description}</p>}
+                        {task.description && <TaskMarkdown text={task.description} compact />}
                         <div className="flex gap-1 pt-2 border-t border-border">
                           <button className="btn-quiet text-xs" onClick={() => void s.restoreTask(task)}>Restore</button>
                           <button className="btn-quiet text-xs text-danger" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
@@ -303,7 +328,7 @@ export function StackPage() {
                         <button className="icon-btn" aria-label="Move note down" disabled={index === s.notes.length - 1} onClick={() => void s.reorderNote(index, index + 1)}>↓</button>
                       </div>
                     </div>
-                    {note.content && <div className="text-sm text-muted whitespace-pre-wrap">{note.content}</div>}
+                    {note.content && <TaskMarkdown text={note.content} compact className="!max-h-24" />}
                     <div className="flex gap-1 pt-1 border-t border-border">
                       <button className="btn-quiet text-xs" onClick={() => { setShowNoteForm(false); setEditingNote(note); }}>Edit</button>
                       <button className="btn-quiet text-xs text-danger" onClick={() => { if (confirm('Delete note?')) void s.deleteNote(note); }}>Delete</button>

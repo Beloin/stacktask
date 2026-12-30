@@ -55,15 +55,50 @@ const components: Components = {
   hr() { return <hr className="my-3 border-border" />; },
 };
 
-export function TaskMarkdown(props: { text: string; className?: string }) {
+const compactComponents: Components = {
+  ...components,
+  p(props) {
+    return <p className="my-0 leading-snug break-words">{props.children}</p>;
+  },
+  ul(props) {
+    return <ul className="my-0 ml-4 list-disc space-y-0">{props.children}</ul>;
+  },
+  ol(props) {
+    return <ol className="my-0 ml-4 list-decimal space-y-0">{props.children}</ol>;
+  },
+  li(props) {
+    return <li className="leading-snug break-words">{props.children}</li>;
+  },
+  code(props) {
+    const { children, className } = props;
+    const text = String(children ?? '').replace(/\s+/g, ' ').trim();
+    return (
+      <code className={`inline-block max-w-full truncate rounded border border-border bg-bg/80 px-1 py-0.5 align-bottom text-[0.9em] text-text ${className ?? ''}`.trim()}>
+        {text}
+      </code>
+    );
+  },
+  pre(props) {
+    return <span className="inline-block max-w-full align-bottom">{props.children}</span>;
+  },
+  blockquote(props) {
+    return <blockquote className="my-0 border-l-2 border-border pl-2 text-muted">{props.children}</blockquote>;
+  },
+  h1(props) { return <h1 className="my-0 text-sm font-semibold">{props.children}</h1>; },
+  h2(props) { return <h2 className="my-0 text-sm font-semibold">{props.children}</h2>; },
+  h3(props) { return <h3 className="my-0 text-sm font-semibold">{props.children}</h3>; },
+  hr() { return <hr className="my-1 border-border" />; },
+};
+
+export function TaskMarkdown(props: { text: string; className?: string; compact?: boolean }) {
   const text = props.text ?? '';
   if (!text.trim()) return null;
   return (
-    <div className={['task-markdown text-sm text-muted', props.className].filter(Boolean).join(' ')}>
+    <div className={['task-markdown text-sm text-muted', props.compact ? 'task-markdown-compact' : '', props.className].filter(Boolean).join(' ')}>
       <Markdown
         skipHtml
         remarkPlugins={[remarkGfm]}
-        components={components}
+        components={props.compact ? compactComponents : components}
       >
         {text}
       </Markdown>
