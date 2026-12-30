@@ -45,8 +45,10 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .group-row:hover { background: var(--panel-2); }
   .group-row-active { @apply text-accent font-semibold; background: var(--accent-soft); }
   .group-row-active:hover { background: var(--accent-soft); }
-  .task-card { @apply bg-panel border border-border rounded-lg p-4 flex flex-col gap-3 transition-shadow duration-150; box-shadow: var(--shadow-card); }
+  .task-card { @apply bg-panel border border-border rounded-lg p-4 flex flex-col gap-3 transition-shadow duration-150; box-shadow: var(--shadow-card); cursor: grab; }
   .task-card:hover { box-shadow: var(--shadow-card-hover); }
+  .task-card-dragging { z-index: 20; cursor: grabbing; box-shadow: 0 12px 28px rgba(9,30,66,0.22); transition: none; opacity: 0.96; }
+  .task-card-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .subcard { @apply bg-panel2 border border-border rounded-md p-3; }
 }
 
@@ -71,6 +73,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .wallpaper-scrim { @apply absolute inset-0; }
 .drawer-backdrop { @apply fixed inset-0 z-20; background: rgba(9,30,66,0.4); }
 .task-markdown-compact { max-height: 4.5rem; overflow: hidden; }
+body.dragging-card { user-select: none; }
 .switch-loader { @apply flex items-center gap-2 mb-4 rounded-md px-3 py-2 text-xs text-muted; background: var(--panel); border: 1px solid var(--border); }
 .switch-spinner { @apply inline-block w-3.5 h-3.5 rounded-full border-2; border-color: var(--border); border-top-color: var(--accent); animation: switch-spin 0.7s linear infinite; }
 @keyframes switch-spin { to { transform: rotate(360deg); } }

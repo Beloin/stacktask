@@ -6,6 +6,7 @@ import { Modal } from '../components/Modal';
 import { ConnectionStatus } from '../components/ConnectionStatus';
 import { TaskMarkdown } from '../components/TaskMarkdown';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
+import { usePointerReorder } from '../hooks/usePointerReorder';
 import { useAuthUiStore } from '../store/authStore';
 
 type TaskInput = { title: string; description: string; tag: string; priority: number };
@@ -65,7 +66,13 @@ export function StackPage() {
   const [switchingGroup, setSwitchingGroup] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const switchTimer = useRef<number | null>(null);
+  const taskGridRef = useRef<HTMLDivElement>(null);
   const wide = useWideLayout();
+  const { dragIndex, overIndex, onPointerDown: onTaskGridPointerDown } = usePointerReorder({
+    containerRef: taskGridRef,
+    itemSelector: '.task-card',
+    onReorder: (from, to) => { void s.reorderDoing(from, to); },
+  });
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => auth.init({ onDataChanged: () => { void s.refresh(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -233,16 +240,10 @@ export function StackPage() {
                 {s.doing.length === 0 ? (
                   <div className="panel text-sm text-muted">No tasks yet. Add one to get started.</div>
                 ) : (
-                  <div className="task-grid">
+                  <div ref={taskGridRef} className="task-grid" onPointerDown={onTaskGridPointerDown}>
                     {s.doing.map((task, index) => (
-                      <article key={task.id} className="task-card">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-semibold text-base leading-snug">{task.title}</h3>
-                          <div className="flex gap-0.5 shrink-0">
-                            <button className="icon-btn" title="Move up" aria-label="Move task up" disabled={index === 0} onClick={() => void s.reorderDoing(index, index - 1)}>↑</button>
-                            <button className="icon-btn" title="Move down" aria-label="Move task down" disabled={index === s.doing.length - 1} onClick={() => void s.reorderDoing(index, index + 1)}>↓</button>
-                          </div>
-                        </div>
+                      <article key={task.id} data-task-index={index} className={`task-card ${dragIndex === index ? 'task-card-dragging' : ''} ${overIndex === index ? 'task-card-drop-target' : ''}`.trim()}>
+                        <h3 className="font-semibold text-base leading-snug">{task.title}</h3>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="pill">{task.tag}</span>
                           <span className="pill">Priority {task.priority}</span>

@@ -100,9 +100,9 @@ describe('signed-out local flows', () => {
   it('reorders tasks and notes', () => {
     cy.addTask('Task 1');
     cy.addTask('Task 2');
-    cy.contains('article', 'Task 2').within(() => {
-      cy.get('button[aria-label="Move task up"]').click();
-    });
+    cy.get('button[aria-label="Move task up"]').should('not.exist');
+    cy.get('button[aria-label="Move task down"]').should('not.exist');
+    cy.dragTask('Task 2', 'Task 1');
     cy.get('article h3').then(($els) => {
       const titles = [...$els].map((el) => el.textContent?.trim());
       expect(titles.indexOf('Task 2')).to.be.lessThan(titles.indexOf('Task 1'));
