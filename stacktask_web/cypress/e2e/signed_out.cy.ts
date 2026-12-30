@@ -43,7 +43,7 @@ describe('signed-out local flows', () => {
     cy.contains('.group-row', 'Default').should('be.visible');
   });
 
-  it('adds, edits, completes, ignores, restores, and deletes tasks', () => {
+  it('adds, edits, completes, ignores, and restores tasks', () => {
     cy.addTask('Alpha', 'Alpha description');
     cy.addTask('Beta');
 
@@ -69,10 +69,9 @@ describe('signed-out local flows', () => {
     });
     cy.selectArchive();
     cy.get('select[aria-label="Archive status"]').select('ignored');
-    cy.contains('article', 'Beta').within(() => {
-      cy.contains('button', 'Delete').click();
+    cy.contains('article', 'Beta').should('be.visible').within(() => {
+      cy.contains('button', 'Delete').should('not.exist');
     });
-    cy.contains('article', 'Beta').should('not.exist');
   });
 
   it('filters archive by group', () => {
@@ -110,9 +109,9 @@ describe('signed-out local flows', () => {
 
     cy.addNote('Note A', 'A content');
     cy.addNote('Note B', 'B content');
-    cy.contains('aside .font-medium', 'Note B').parents('.subcard').first().within(() => {
-      cy.get('button[aria-label="Move note up"]').click();
-    });
+    cy.get('button[aria-label="Move note up"]').should('not.exist');
+    cy.get('button[aria-label="Move note down"]').should('not.exist');
+    cy.dragNote('Note B', 'Note A');
     cy.get('aside').filter(':visible').find('.font-medium').then(($els) => {
       const titles = [...$els].map((el) => el.textContent?.trim());
       expect(titles.indexOf('Note B')).to.be.lessThan(titles.indexOf('Note A'));

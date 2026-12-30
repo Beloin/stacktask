@@ -17,9 +17,12 @@ interface DragState {
 export function usePointerReorder(options: {
   containerRef: RefObject<HTMLElement | null>;
   itemSelector: string;
+  indexAttr: string;
+  dragClass: string;
+  dropClass: string;
   onReorder: (from: number, to: number) => void;
 }) {
-  const { containerRef, itemSelector, onReorder } = options;
+  const { containerRef, itemSelector, indexAttr, dragClass, dropClass, onReorder } = options;
   const dragRef = useRef<DragState | null>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
@@ -32,7 +35,7 @@ export function usePointerReorder(options: {
     if (target.closest('button, a, input, textarea, select, label')) return;
     const el = target.closest<HTMLElement>(itemSelector);
     if (!el || !container.contains(el)) return;
-    const index = Number(el.getAttribute('data-task-index'));
+    const index = Number(el.getAttribute(indexAttr));
     if (!Number.isInteger(index) || index < 0) return;
 
     dragRef.current = { index, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, el, rect: el.getBoundingClientRect(), dragging: false, over: null };
@@ -43,7 +46,7 @@ export function usePointerReorder(options: {
       window.removeEventListener('pointercancel', onCancel);
       const drag = dragRef.current;
       if (drag) {
-        drag.el.classList.remove('task-card-dragging');
+        drag.el.classList.remove(dragClass);
         drag.el.style.removeProperty('transform');
       }
       document.body.classList.remove('dragging-card');
@@ -60,7 +63,7 @@ export function usePointerReorder(options: {
       if (!drag.dragging) {
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
         drag.dragging = true;
-        drag.el.classList.add('task-card-dragging');
+        drag.el.classList.add(dragClass);
         document.body.classList.add('dragging-card');
         setDragIndex(drag.index);
       }

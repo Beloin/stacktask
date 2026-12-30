@@ -67,11 +67,23 @@ export function StackPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const switchTimer = useRef<number | null>(null);
   const taskGridRef = useRef<HTMLDivElement>(null);
+  const notesListRef = useRef<HTMLDivElement>(null);
   const wide = useWideLayout();
   const { dragIndex, overIndex, onPointerDown: onTaskGridPointerDown } = usePointerReorder({
     containerRef: taskGridRef,
     itemSelector: '.task-card',
+    indexAttr: 'data-task-index',
+    dragClass: 'task-card-dragging',
+    dropClass: 'task-card-drop-target',
     onReorder: (from, to) => { void s.reorderDoing(from, to); },
+  });
+  const { dragIndex: noteDragIndex, overIndex: noteOverIndex, onPointerDown: onNotesPointerDown } = usePointerReorder({
+    containerRef: notesListRef,
+    itemSelector: '.note-item',
+    indexAttr: 'data-note-index',
+    dragClass: 'note-item-dragging',
+    dropClass: 'note-item-drop-target',
+    onReorder: (from, to) => { void s.reorderNote(from, to); },
   });
 
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -254,7 +266,6 @@ export function StackPage() {
                           <button className="btn-quiet text-xs" onClick={() => { setShowAdd(false); setEditing(task); }}>Edit</button>
                           <button className="btn-quiet text-xs" onClick={() => void s.completeTask(task)}>Complete</button>
                           <button className="btn-quiet text-xs" onClick={() => void s.ignoreTask(task)}>Ignore</button>
-                          <button className="btn-quiet text-xs text-danger" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
                         </div>
                       </article>
                     ))}
@@ -293,7 +304,6 @@ export function StackPage() {
                         {task.description && <TaskMarkdown text={task.description} compact />}
                         <div className="flex gap-1 pt-2 border-t border-border">
                           <button className="btn-quiet text-xs" onClick={() => void s.restoreTask(task)}>Restore</button>
-                          <button className="btn-quiet text-xs text-danger" onClick={() => { if (confirm('Delete task?')) void s.deleteTask(task); }}>Delete</button>
                         </div>
                       </article>
                     ))}
@@ -318,17 +328,15 @@ export function StackPage() {
               {editingNote && (
                 <NoteForm initial={editingNote} submitLabel="Save" onCancel={() => setEditingNote(null)} onSubmit={(title, content) => { void s.editNote(editingNote, title, content); setEditingNote(null); }} />
               )}
-              <div className="space-y-2">
+              <div ref={notesListRef} className="space-y-2" onPointerDown={onNotesPointerDown}>
                 {s.notes.length === 0 && <div className="text-sm text-muted">No notes.</div>}
                 {s.notes.map((note, index) => (
-                  <div key={note.id} className="subcard space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-medium text-sm">{note.title}</div>
-                      <div className="flex gap-0.5">
-                        <button className="icon-btn" aria-label="Move note up" disabled={index === 0} onClick={() => void s.reorderNote(index, index - 1)}>↑</button>
-                        <button className="icon-btn" aria-label="Move note down" disabled={index === s.notes.length - 1} onClick={() => void s.reorderNote(index, index + 1)}>↓</button>
-                      </div>
-                    </div>
+                  <div
+                    key={note.id}
+                    data-note-index={index}
+                    className={`subcard note-item space-y-2 ${noteDragIndex === index ? 'note-item-dragging' : ''} ${noteOverIndex === index ? 'note-item-drop-target' : ''}`.trim()}
+                  >
+                    <div className="font-medium text-sm">{note.title}</div>
                     {note.content && <TaskMarkdown text={note.content} compact className="!max-h-24" />}
                     <div className="flex gap-1 pt-1 border-t border-border">
                       <button className="btn-quiet text-xs" onClick={() => { setShowNoteForm(false); setEditingNote(note); }}>Edit</button>

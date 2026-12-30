@@ -165,6 +165,25 @@ Cypress.Commands.add('dragTask', (sourceTitle: string, targetTitle: string) => {
   });
 });
 
+Cypress.Commands.add('dragNote', (sourceTitle: string, targetTitle: string) => {
+  cy.contains('aside .font-medium', sourceTitle).then(($title) => {
+    const s = $title[0].getBoundingClientRect();
+    const startX = s.left + s.width / 2;
+    const startY = s.top + s.height / 2;
+    cy.wrap($title).trigger('pointerdown', { button: 0, pointerId: 1, isPrimary: true, clientX: startX, clientY: startY });
+    cy.contains('aside .font-medium', targetTitle).then(($target) => {
+      const item = $target.closest('.note-item')[0];
+      const t = item.getBoundingClientRect();
+      const endX = t.left + t.width / 2;
+      const endY = t.top + t.height / 2;
+      cy.get('body').trigger('pointermove', { pointerId: 1, isPrimary: true, clientX: startX + 8, clientY: startY + 8 });
+      cy.get('.note-item-dragging').should('exist');
+      cy.get('body').trigger('pointermove', { pointerId: 1, isPrimary: true, clientX: endX, clientY: endY });
+      cy.get('body').trigger('pointerup', { pointerId: 1, isPrimary: true, clientX: endX, clientY: endY });
+    });
+  });
+});
+
 Cypress.Commands.add('syncNow', () => {
   cy.openConnection();
   cy.contains('button', /Sync now|Ask leader to sync/).click();
@@ -187,6 +206,7 @@ declare global {
       editTask(currentTitle: string, nextTitle: string): Chainable<void>;
       addNote(title: string, content?: string): Chainable<void>;
       dragTask(sourceTitle: string, targetTitle: string): Chainable<void>;
+      dragNote(sourceTitle: string, targetTitle: string): Chainable<void>;
       syncNow(): Chainable<void>;
     }
   }

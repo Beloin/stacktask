@@ -49,6 +49,9 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   .task-card:hover { box-shadow: var(--shadow-card-hover); }
   .task-card-dragging { z-index: 20; cursor: grabbing; box-shadow: 0 12px 28px rgba(9,30,66,0.22); transition: none; opacity: 0.96; }
   .task-card-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .note-item { cursor: grab; }
+  .note-item-dragging { z-index: 20; cursor: grabbing; box-shadow: 0 8px 20px rgba(9,30,66,0.18); transition: none; opacity: 0.96; }
+  .note-item-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
   .subcard { @apply bg-panel2 border border-border rounded-md p-3; }
 }
 
