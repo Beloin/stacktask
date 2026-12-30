@@ -147,10 +147,6 @@ export function StackPage() {
                     )}
                   </div>
                 ))}
-                <div className={`group-row ${view === 'archive' ? 'group-row-active' : ''}`}>
-                  <button className="text-left flex-1 truncate" aria-label="Open archive" onClick={() => { setView('archive'); setGroupsOpen(false); }}>Archive</button>
-                  <span className="text-xs text-muted">{s.archive.length}</span>
-                </div>
               </nav>
               {renameId && (
                 <form className="subcard space-y-2" onSubmit={(e) => { e.preventDefault(); void s.renameGroup(renameId, renameName); setRenameId(null); }}>
@@ -161,7 +157,7 @@ export function StackPage() {
                   </div>
                 </form>
               )}
-              <div className="border-t border-border pt-3">
+              <div className="border-t border-border pt-3 space-y-2">
                 {addingGroup ? (
                   <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); const name = newGroup.trim(); if (!name) return; void s.createGroup(name); setNewGroup(''); setAddingGroup(false); }}>
                     <input
@@ -179,7 +175,17 @@ export function StackPage() {
                     </div>
                   </form>
                 ) : (
-                  <button className="btn-quiet w-full text-left" aria-label="Add group" onClick={() => { setRenameId(null); setAddingGroup(true); }}>+ Add group</button>
+                  <div className="flex items-center justify-between gap-2">
+                    <button className="btn-quiet text-left" aria-label="Add group" onClick={() => { setRenameId(null); setAddingGroup(true); }}>+ Add group</button>
+                    <button
+                      className={`btn-quiet flex items-center gap-1.5 ${view === 'archive' ? 'text-accent font-semibold bg-accent-soft hover:bg-accent-soft' : ''}`}
+                      aria-label="Open archive"
+                      onClick={() => { setView('archive'); setGroupsOpen(false); }}
+                    >
+                      <span>Archive</span>
+                      <span className="text-xs text-muted">{s.archive.length}</span>
+                    </button>
+                  </div>
                 )}
               </div>
               <div className="border-t border-border pt-3">

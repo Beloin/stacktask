@@ -133,6 +133,8 @@ Cypress.Commands.add('openConnection', () => {
 
 Cypress.Commands.add('selectArchive', () => {
   cy.openGroups();
+  cy.get('header button[aria-label="Open archive"]').should('not.exist');
+  cy.get('button[aria-label="Open archive"]').closest('nav[aria-label="Groups"]').should('not.exist');
   cy.get('button[aria-label="Open archive"]').click();
   cy.contains('h1', 'Archive').should('be.visible');
 });
