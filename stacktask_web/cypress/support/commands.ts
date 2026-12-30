@@ -195,6 +195,38 @@ Cypress.Commands.add('syncNow', () => {
   cy.contains('Online — synced just now', { timeout: 20000 }).should('be.visible');
 });
 
+Cypress.Commands.add('openDiary', () => {
+  cy.openGroups();
+  cy.get('button[aria-label="Open diary"]').click();
+  cy.contains('h1', 'Today').should('be.visible');
+});
+
+Cypress.Commands.add('addDiaryEntry', (text: string) => {
+  cy.get('textarea[aria-label="Diary entry"]').clear().type(text);
+  cy.get('button[aria-label="Send entry"]').click();
+});
+
+Cypress.Commands.add('prevDiaryDay', () => {
+  cy.get('button[aria-label="Previous day"]').click();
+});
+
+Cypress.Commands.add('nextDiaryDay', () => {
+  cy.get('button[aria-label="Next day"]').click();
+});
+
+Cypress.Commands.add('swipeDiary', (direction: 'left' | 'right') => {
+  cy.get('.diary-panel').then(($panel) => {
+    const r = $panel[0].getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cyPos = r.top + r.height * 0.6;
+    const dx = direction === 'left' ? -160 : 160;
+    cy.wrap($panel[0]).trigger('pointerdown', { button: 0, pointerId: 1, isPrimary: true, clientX: cx, clientY: cyPos });
+    cy.get('body').trigger('pointermove', { pointerId: 1, isPrimary: true, clientX: cx + Math.sign(dx) * 60, clientY: cyPos });
+    cy.get('body').trigger('pointermove', { pointerId: 1, isPrimary: true, clientX: cx + dx, clientY: cyPos });
+    cy.get('body').trigger('pointerup', { pointerId: 1, isPrimary: true, clientX: cx + dx, clientY: cyPos });
+  });
+});
+
 declare global {
   namespace Cypress {
     interface Chainable {
@@ -213,6 +245,11 @@ declare global {
       dragTask(sourceTitle: string, targetTitle: string): Chainable<void>;
       dragNote(sourceTitle: string, targetTitle: string): Chainable<void>;
       syncNow(): Chainable<void>;
+      openDiary(): Chainable<void>;
+      addDiaryEntry(text: string): Chainable<void>;
+      prevDiaryDay(): Chainable<void>;
+      nextDiaryDay(): Chainable<void>;
+      swipeDiary(direction: 'left' | 'right'): Chainable<void>;
     }
   }
 }

@@ -82,6 +82,16 @@ body.dragging-card { user-select: none; }
 .switch-spinner { @apply inline-block w-3.5 h-3.5 rounded-full border-2; border-color: var(--border); border-top-color: var(--accent); animation: switch-spin 0.7s linear infinite; }
 @keyframes switch-spin { to { transform: rotate(360deg); } }
 
+.diary-panel { position: sticky; top: 84px; height: calc(100vh - 108px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 0.5rem; box-shadow: var(--shadow-card); }
+.diary-list { touch-action: pan-y; }
+.diary-entry { max-width: 85%; margin-left: auto; border-radius: 0.5rem; background: var(--accent-soft); border: 1px solid var(--border); padding: 0.5rem 0.75rem; }
+.diary-entry .task-markdown-compact { max-height: none; }
+.diary-entry-actions { opacity: 0; }
+.diary-entry:hover .diary-entry-actions, .diary-entry:focus-within .diary-entry-actions { opacity: 1; }
+@media (hover: none) {
+  .diary-entry-actions { opacity: 1; }
+}
+
 @media (max-width: 899px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar-panel, .notes-panel { position: fixed; top: 72px; bottom: 12px; width: min(340px, calc(100vw - 24px)); z-index: 40; display: none; }
@@ -89,4 +99,6 @@ body.dragging-card { user-select: none; }
   .notes-panel { right: 12px; }
   .sidebar-panel.drawer-open, .notes-panel.drawer-open { display: block; overflow-y: auto; }
   .sidebar-card, .notes-card { position: static; }
+  .diary-panel { position: static; height: calc(100dvh - 84px); }
+  .diary-composer { position: sticky; bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
 }

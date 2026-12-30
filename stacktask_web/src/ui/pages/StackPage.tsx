@@ -5,6 +5,7 @@ import { DEFAULT_GROUP_ID } from '../../core/models';
 import { Modal } from '../components/Modal';
 import { ConnectionStatus } from '../components/ConnectionStatus';
 import { TaskMarkdown } from '../components/TaskMarkdown';
+import { DiaryView } from './DiaryView';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
 import { usePointerReorder } from '../hooks/usePointerReorder';
 import { useAuthUiStore } from '../store/authStore';
@@ -62,7 +63,7 @@ export function StackPage() {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [showWallpaper, setShowWallpaper] = useState(false);
-  const [view, setView] = useState<'tasks' | 'archive'>('tasks');
+  const [view, setView] = useState<'tasks' | 'archive' | 'diary'>('tasks');
   const [switchingGroup, setSwitchingGroup] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const switchTimer = useRef<number | null>(null);
@@ -213,8 +214,13 @@ export function StackPage() {
                     </div>
                   </form>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 flex-wrap">
                     <button className="btn-quiet text-left" aria-label="Add group" onClick={() => { setRenameId(null); setAddingGroup(true); }}>+ Add group</button>
+                    <button
+                      className={`btn-quiet ${view === 'diary' ? 'text-accent font-semibold bg-accent-soft hover:bg-accent-soft' : ''}`}
+                      aria-label="Open diary"
+                      onClick={() => { setView('diary'); setGroupsOpen(false); }}
+                    >Diary</button>
                   </div>
                 )}
                 <div>
@@ -274,7 +280,7 @@ export function StackPage() {
                   </div>
                 )}
               </>
-            ) : (
+            ) : view === 'archive' ? (
               <>
                 <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
                   <div>
@@ -312,6 +318,8 @@ export function StackPage() {
                   </div>
                 )}
               </>
+            ) : (
+              <DiaryView />
             )}
           </main>
 
