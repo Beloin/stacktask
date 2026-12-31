@@ -69,6 +69,20 @@ interface UpdateTaskArgs {
   version: number;
 }
 
+interface ServerDiaryEntryArgs {
+  id: string;
+  userId: string;
+  day: string;
+  content: string;
+  version?: number;
+}
+
+interface UpdateDiaryEntryArgs {
+  id: string;
+  content: string;
+  version: number;
+}
+
 function groupIdByName(userId: string, name: string): string {
   return sql(`SELECT id FROM groups WHERE user_id=${text(userId)} AND name=${text(name)} LIMIT 1;`);
 }
@@ -93,7 +107,7 @@ export default defineConfig({
           return sql(query);
         },
         resetDb() {
-          sql('TRUNCATE sync_requests, refresh_tokens, task_moves, notes, tasks, groups, users CASCADE;');
+          sql('TRUNCATE sync_requests, refresh_tokens, task_moves, notes, tasks, groups, diary_entries, diary_day_sync, users CASCADE;');
           return null;
         },
         seedSession(input?: SeedUser) {
@@ -182,6 +196,37 @@ export default defineConfig({
             const [id, user_id, name, is_default] = line.split('|');
             return { id, user_id, name, is_default: is_default === 't' };
           });
+        },
+        insertServerDiaryEntry(args: ServerDiaryEntryArgs) {
+          const version = args.version ?? 1;
+          sql(
+            `INSERT INTO diary_entries (id, user_id, day, content, created_at, creation_version, last_change_version, deleted) ` +
+            `VALUES (${text(args.id)}, ${text(args.userId)}, ${text(args.day)}, ${text(args.content)}, ` +
+            `now(), ${version}, ${version}, false) ON CONFLICT (id) DO NOTHING;`,
+          );
+          sql(
+            `INSERT INTO diary_day_sync (user_id, day, version) VALUES (${text(args.userId)}, ${text(args.day)}, ${version}) ` +
+            `ON CONFLICT (user_id, day) DO UPDATE SET version=GREATEST(diary_day_sync.version, EXCLUDED.version);`,
+          );
+          return args.id;
+        },
+        updateServerDiaryEntryContent(args: UpdateDiaryEntryArgs) {
+          sql(
+            `UPDATE diary_entries SET content=${text(args.content)}, updated_at=now(), last_change_version=${args.version} ` +
+            `WHERE id=${text(args.id)};`,
+          );
+          sql(
+            `UPDATE diary_day_sync SET version=GREATEST(version, ${args.version}) ` +
+            `WHERE user_id=(SELECT user_id FROM diary_entries WHERE id=${text(args.id)}) ` +
+            `AND day=(SELECT day FROM diary_entries WHERE id=${text(args.id)});`,
+          );
+          return null;
+        },
+        getDiaryEntryContent(args: { id: string }) {
+          return sql(`SELECT content FROM diary_entries WHERE id=${text(args.id)};`);
+        },
+        getDiaryDayVersion(args: { userId: string; day: string }) {
+          return Number(sql(`SELECT version FROM diary_day_sync WHERE user_id=${text(args.userId)} AND day=${text(args.day)};`) || '0');
         },
       });
       return config;

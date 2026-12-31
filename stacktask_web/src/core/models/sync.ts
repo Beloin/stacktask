@@ -1,4 +1,4 @@
-export type SyncEntityType = 'task' | 'note' | 'order';
+export type SyncEntityType = 'task' | 'note' | 'order' | 'diary_entry';
 export type SyncChangeType = 'insert' | 'update' | 'delete';
 
 export interface TaskChange {
@@ -88,14 +88,16 @@ export interface SyncRequest {
   order?: SyncOrder;
 }
 
-export type SyncConflictKind = 'task' | 'note' | 'order';
+export type SyncConflictKind = 'task' | 'note' | 'order' | 'diary_entry';
 export type SyncConflictReason = 'concurrent_edit' | 'deleted' | 'recreated' | 'reorder';
+export type DiaryConflictKind = 'diary_entry';
+export type DiaryConflictReason = 'concurrent_edit' | 'deleted' | 'recreated';
 
 export interface SyncConflict {
   kind: SyncConflictKind;
   id: string;
   reason: SyncConflictReason;
-  server?: TaskWire | NoteWire | SyncOrder | Record<string, unknown> | null;
+  server?: TaskWire | NoteWire | DiaryWire | SyncOrder | Record<string, unknown> | null;
 }
 
 export interface SyncResponse {
@@ -103,6 +105,38 @@ export interface SyncResponse {
   tasks?: SyncTasksSection;
   notes?: SyncNotesSection;
   order?: SyncOrder;
+  conflicts?: SyncConflict[];
+}
+
+export interface DiaryWire {
+  id: string;
+  day: string;
+  content: string;
+  created_at: string;
+  updated_at?: string | null;
+  deleted_at?: string | null;
+}
+
+export interface DiaryEntryDelta {
+  added?: DiaryWire[];
+  updated?: DiaryWire[];
+  deleted?: string[];
+}
+
+export interface DiaryDaySync {
+  day: string;
+  cursor: number;
+}
+
+export interface DiarySyncRequest {
+  request_id: string;
+  version: number;
+  entries?: DiaryEntryDelta;
+}
+
+export interface DiarySyncResponse {
+  version: number;
+  entries?: DiaryEntryDelta;
   conflicts?: SyncConflict[];
 }
 

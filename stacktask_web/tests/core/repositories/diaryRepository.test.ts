@@ -40,7 +40,7 @@ describe('diaryRepository', () => {
     expect(list.value.map((e) => e.id)).toEqual(['c', 'a', 'b']);
   });
 
-  it('updates and soft-deletes entries without hard delete or sync change writes', async () => {
+  it('updates and soft-deletes entries, writing day-keyed diary outbox rows', async () => {
     const e = entry({ id: 'e1' });
     expect((await diaryRepository.insert(e)).ok).toBe(true);
     const updated = { ...e, content: 'Edited', updated_at: '2026-12-30T10:30:00.000Z' };
@@ -53,7 +53,14 @@ describe('diaryRepository', () => {
     expect(row?.updated_at).not.toBeNull();
     const list = await diaryRepository.listByDay('2026-12-30');
     expect(list.ok && list.value).toEqual([]);
-    expect(await db.sync_changes.count()).toBe(0);
+
+    const changes = await db.sync_changes.toArray();
+    expect(changes.map((c) => `${c.entity_type}:${c.change_type}`).sort()).toEqual(['diary_entry:delete', 'diary_entry:insert', 'diary_entry:update']);
+    for (const c of changes) {
+      expect(c.group_id).toBe('2026-12-30');
+      expect(c.entity_id).toBe('e1');
+      expect(c.synced).toBe(0);
+    }
     expect(await db.task_changes.count()).toBe(0);
   });
 });

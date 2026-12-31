@@ -1,4 +1,4 @@
-import type { AuthTokensResponse, GroupWire, SyncRequest, SyncResponse } from '../models';
+import type { AuthTokensResponse, GroupWire, SyncRequest, SyncResponse, DiarySyncRequest, DiarySyncResponse } from '../models';
 import { err, ok, authError, networkError, type Result, type ErrorCode } from '../result';
 
 export interface SyncApiError {
@@ -67,6 +67,10 @@ export class SyncClient {
 
   async syncGroup(groupId: string, request: SyncRequest, accessToken: string | null, opts?: Pick<RequestOptions, 'retryOn401' | 'onUnauthorized'>): Promise<Result<SyncResponse, ErrorCode>> {
     return this.request<SyncResponse>(`/groups/${encodeURIComponent(groupId)}/sync`, { method: 'POST', body: request, accessToken, ...opts });
+  }
+
+  async syncDiaryDay(day: string, request: DiarySyncRequest, accessToken: string | null, opts?: Pick<RequestOptions, 'retryOn401' | 'onUnauthorized'>): Promise<Result<DiarySyncResponse, ErrorCode>> {
+    return this.request<DiarySyncResponse>(`/diary/${encodeURIComponent(day)}/sync`, { method: 'POST', body: request, accessToken, ...opts });
   }
 
   private async request<T>(path: string, options: RequestOptions): Promise<Result<T, ErrorCode>> {

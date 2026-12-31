@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { TaskCard, TaskGroup, Note, DiaryEntry, TaskChange, GroupSync, SyncChange, MainState, WallpaperBlob } from '../models';
+import type { TaskCard, TaskGroup, Note, DiaryEntry, TaskChange, GroupSync, SyncChange, MainState, WallpaperBlob, DiaryDaySync } from '../models';
 import { createDefaultGroup, DEFAULT_GROUP_ID } from '../models';
 
 export class StackTasksDB extends Dexie {
@@ -12,6 +12,7 @@ export class StackTasksDB extends Dexie {
   main_state!: Table<MainState, string>;
   wallpaper_blobs!: Table<WallpaperBlob, string>;
   diary_entries!: Table<DiaryEntry, string>;
+  diary_day_sync!: Table<DiaryDaySync, string>;
 
   constructor(name = 'stacktasks') {
     super(name);
@@ -124,6 +125,19 @@ export class StackTasksDB extends Dexie {
       tasks: 'id, group_id, [group_id+status+position], status, position, created_at',
       notes: 'id, group_id, [group_id+position], position, created_at',
       diary_entries: 'id, day, [day+created_at], created_at, updated_at, deleted_at',
+      task_changes: 'id, task_id, timestamp',
+      group_sync: 'local_group_id, server_group_id',
+      sync_changes: 'id, group_id, [group_id+synced], [entity_id+synced], entity_type, created_at, synced',
+      main_state: 'key',
+      wallpaper_blobs: 'id, updated_at',
+    });
+
+    this.version(10).stores({
+      task_groups: 'id, &name, created_at',
+      tasks: 'id, group_id, [group_id+status+position], status, position, created_at',
+      notes: 'id, group_id, [group_id+position], position, created_at',
+      diary_entries: 'id, day, [day+created_at], created_at, updated_at, deleted_at',
+      diary_day_sync: 'day',
       task_changes: 'id, task_id, timestamp',
       group_sync: 'local_group_id, server_group_id',
       sync_changes: 'id, group_id, [group_id+synced], [entity_id+synced], entity_type, created_at, synced',

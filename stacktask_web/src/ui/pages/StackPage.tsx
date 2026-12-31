@@ -9,6 +9,7 @@ import { DiaryView } from './DiaryView';
 import { useWideLayout } from '../hooks/useResponsiveLayout';
 import { usePointerReorder } from '../hooks/usePointerReorder';
 import { useAuthUiStore } from '../store/authStore';
+import { useDiaryStore } from '../store/diaryStore';
 
 type TaskInput = { title: string; description: string; tag: string; priority: number };
 
@@ -87,10 +88,16 @@ export function StackPage() {
     onReorder: (from, to) => { void s.reorderNote(from, to); },
   });
 
+  const refreshAll = () => {
+    void s.refresh();
+    const diary = useDiaryStore.getState();
+    void diary.openDay(diary.day);
+  };
+
   useEffect(() => { void s.init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => auth.init({ onDataChanged: () => { void s.refresh(); } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => auth.init({ onDataChanged: refreshAll }), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (auth.sync.lastSyncedAt) void s.refresh();
+    if (auth.sync.lastSyncedAt) refreshAll();
   }, [auth.sync.lastSyncedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -154,7 +161,7 @@ export function StackPage() {
           </div>
           <div className="flex items-center gap-2">
             <button className="btn-secondary wide:hidden" onClick={() => setNotesOpen(true)} aria-label="Open notes">Notes</button>
-            <ConnectionStatus onDataChanged={() => { void s.refresh(); }} />
+            <ConnectionStatus onDataChanged={refreshAll} />
           </div>
         </header>
 

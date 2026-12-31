@@ -29,6 +29,7 @@ describe('diaryStore', () => {
   beforeEach(async () => {
     await db.open();
     await db.diary_entries.clear();
+    await db.sync_changes.clear();
     useDiaryStore.setState({ day: formatLocalDay(new Date()), entries: [], loading: false, busy: false, error: null });
   });
 

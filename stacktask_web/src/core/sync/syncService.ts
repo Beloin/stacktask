@@ -5,8 +5,8 @@ import { syncRepository } from '../repositories/syncRepository';
 import { authStore } from '../auth/authStore';
 import { createSyncClient, SyncClient } from './syncClient';
 import { getTabCoordinator } from './tabCoordinator';
-import { ok, err, authError, type Result, type ErrorCode } from '../result';
-import { DEFAULT_GROUP_ID, DEFAULT_GROUP_NAME, type TaskCard, type Note, type TaskGroup, type SyncChange, type SyncRequest, type SyncResponse, type SyncConflict, type TaskWire, type NoteWire } from '../models';
+import { ok, err, authError, validation, type Result, type ErrorCode } from '../result';
+import { DEFAULT_GROUP_ID, DEFAULT_GROUP_NAME, type TaskCard, type Note, type TaskGroup, type SyncChange, type SyncRequest, type SyncResponse, type SyncConflict, type TaskWire, type NoteWire, type DiaryEntry, type DiaryWire, type DiarySyncRequest, type DiarySyncResponse, formatLocalDay, isValidDay } from '../models';
 
 export type SyncStatus = 'signed_out' | 'idle' | 'syncing' | 'synced' | 'failed' | 'local_only' | 'offline' | 'retrying';
 
@@ -35,6 +35,9 @@ function asTaskWire(change: SyncChange): TaskCard | null {
 function asNoteWire(change: SyncChange): Note | null {
   try { return JSON.parse(change.payload) as Note; } catch { return null; }
 }
+function asDiaryWire(change: SyncChange): DiaryWire | null {
+  try { return JSON.parse(change.payload) as DiaryWire; } catch { return null; }
+}
 
 function taskFromWire(w: TaskWire, groupId: string): TaskCard {
   return {
@@ -58,6 +61,17 @@ function noteFromWire(w: NoteWire, groupId: string): Note {
     content: w.content ?? '',
     position: w.position ?? 0,
     created_at: w.created_at,
+  };
+}
+
+function diaryFromWire(w: DiaryWire): DiaryEntry {
+  return {
+    id: w.id,
+    day: w.day,
+    content: w.content,
+    created_at: w.created_at,
+    updated_at: w.updated_at ?? null,
+    deleted_at: w.deleted_at ?? null,
   };
 }
 
@@ -100,6 +114,28 @@ export function foldNoteChanges(changes: SyncChange[]): { added: NoteWire[]; upd
     const payload = asNoteWire(c);
     if (!payload) continue;
     const wire: NoteWire = { ...payload };
+    if (c.change_type === 'insert') added.push(wire); else updated.push(wire);
+  }
+  return { added, updated, deleted };
+}
+
+export function foldDiaryChanges(changes: SyncChange[]): { added: DiaryWire[]; updated: DiaryWire[]; deleted: string[] } {
+  const byId = new Map<string, SyncChange>();
+  for (const c of changes) {
+    const prev = byId.get(c.entity_id);
+    if (!prev) { byId.set(c.entity_id, c); continue; }
+    if (c.change_type === 'delete') { byId.set(c.entity_id, c); continue; }
+    if (prev.change_type === 'insert') { byId.set(c.entity_id, { ...c, change_type: 'insert' }); continue; }
+    if (prev.change_type !== 'delete') byId.set(c.entity_id, c);
+  }
+  const added: DiaryWire[] = [];
+  const updated: DiaryWire[] = [];
+  const deleted: string[] = [];
+  for (const [id, c] of byId) {
+    if (c.change_type === 'delete') { deleted.push(id); continue; }
+    const payload = asDiaryWire(c);
+    if (!payload) continue;
+    const wire: DiaryWire = { ...payload };
     if (c.change_type === 'insert') added.push(wire); else updated.push(wire);
   }
   return { added, updated, deleted };
@@ -398,6 +434,21 @@ export class SyncService {
           return r;
         }
       }
+      const diaryDays = await this.diaryDaysToSync();
+      for (const day of diaryDays) {
+        const r = await this.syncDiaryDay(day);
+        if (!r.ok) {
+          if (r.error.code === 'auth_error') {
+            this.clearRetryTimer();
+            this.pendingRetry = false;
+            this.retryAttempt = 0;
+            this.setState({ status: 'local_only', message: 'Signed out (session expired). Local data kept.', pendingRetryAt: null });
+            return ok(undefined);
+          }
+          this.handleSyncFailure(r.error);
+          return r;
+        }
+      }
       this.clearRetryTimer();
       this.pendingRetry = false;
       this.retryAttempt = 0;
@@ -470,6 +521,96 @@ export class SyncService {
       getTabCoordinator().notifyDataChanged();
       return ok(undefined);
     });
+  }
+
+  // Day-selection policy for diary sync: always sync today (the active day)
+  // plus at most MAX_PENDING_DIARY_DAYS most recent days that still hold
+  // pending diary changes. Older pending days stay queued in sync_changes
+  // and rotate in on later syncs once newer days clear; nothing is dropped.
+  private static readonly MAX_PENDING_DIARY_DAYS = 7;
+
+  async diaryDaysToSync(): Promise<string[]> {
+    const today = formatLocalDay(new Date());
+    const pending = await db.sync_changes.where('entity_type').equals('diary_entry').filter((c) => c.synced === 0).toArray();
+    const days = new Set<string>();
+    for (const c of pending) {
+      if (isValidDay(c.group_id)) days.add(c.group_id);
+    }
+    const recentPending = [...days].sort().reverse().slice(0, SyncService.MAX_PENDING_DIARY_DAYS);
+    return [...new Set([today, ...recentPending])].sort().reverse();
+  }
+
+  async syncDiaryDay(day: string): Promise<Result<void, ErrorCode>> {
+    if (!isValidDay(day)) return err(validation('Invalid day'));
+    return this.authorized(async (token) => {
+      const cursorRow = await db.diary_day_sync.get(day);
+      const cursor = cursorRow?.cursor ?? 0;
+
+      const unsynced = await syncRepository.listUnsynced(day);
+      if (!unsynced.ok) return unsynced;
+      const diaryChanges = unsynced.value.filter((c) => c.entity_type === 'diary_entry');
+      const entries = foldDiaryChanges(diaryChanges);
+
+      const request: DiarySyncRequest = { request_id: uuidv4(), version: cursor };
+      if (entries.added.length || entries.updated.length || entries.deleted.length) {
+        request.entries = {
+          ...(entries.added.length ? { added: entries.added } : {}),
+          ...(entries.updated.length ? { updated: entries.updated } : {}),
+          ...(entries.deleted.length ? { deleted: entries.deleted } : {}),
+        };
+      }
+
+      // Always call the day endpoint so server deltas are pulled even when the day has no pending changes.
+
+      const res = await this.client.syncDiaryDay(day, request, token, { retryOn401: true, onUnauthorized: () => this.refreshAccessToken() });
+      if (!res.ok) return res;
+      await this.applyDiaryResponse(day, request, res.value, diaryChanges);
+      this.onDataApplied?.();
+      getTabCoordinator().notifyDataChanged();
+      return ok(undefined);
+    });
+  }
+
+  private async applyDiaryResponse(day: string, request: DiarySyncRequest, response: DiarySyncResponse, unsynced: SyncChange[]): Promise<void> {
+    const conflicts = response.conflicts ?? [];
+    const conflictedIds = new Set(conflicts.filter((c) => c.kind === 'diary_entry').map((c) => c.id));
+
+    await db.transaction('rw', [db.diary_entries, db.sync_changes, db.diary_day_sync], async () => {
+      const entries = response.entries;
+      if (entries?.added) for (const e of entries.added) { if (!conflictedIds.has(e.id)) await db.diary_entries.put(diaryFromWire(e)); }
+      if (entries?.updated) for (const e of entries.updated) { if (!conflictedIds.has(e.id)) await db.diary_entries.put(diaryFromWire(e)); }
+      if (entries?.deleted) for (const id of entries.deleted) { if (!conflictedIds.has(id)) await db.diary_entries.delete(id); }
+
+      const ackIds = unsynced.filter((c) => !conflictedIds.has(c.entity_id)).map((c) => c.id);
+      for (const id of ackIds) await db.sync_changes.delete(id);
+
+      const nextCursor = typeof response.version === 'number' ? response.version : (request.version ?? 0);
+      await db.diary_day_sync.put({ day, cursor: nextCursor });
+    });
+
+    this.setState({ conflicts: [...conflicts, ...this.state.conflicts.filter((existing) => !conflicts.some((c) => c.kind === existing.kind && c.id === existing.id))] });
+  }
+
+  private async resolveDiaryConflict(conflict: SyncConflict, keepLocal: boolean): Promise<Result<void, ErrorCode>> {
+    if (keepLocal) {
+      // Keep local: pending change stays queued; next diary sync resends it with a fresh request_id.
+      this.setState({ conflicts: this.state.conflicts.filter((c) => !(c.kind === 'diary_entry' && c.id === conflict.id)) });
+      return ok(undefined);
+    }
+
+    await db.transaction('rw', [db.diary_entries, db.sync_changes], async () => {
+      const pending = await db.sync_changes.where('[entity_id+synced]').equals([conflict.id, 0]).toArray();
+      for (const p of pending) await db.sync_changes.delete(p.id);
+
+      if (conflict.server == null) {
+        await db.diary_entries.delete(conflict.id);
+      } else {
+        await db.diary_entries.put(diaryFromWire(conflict.server as DiaryWire));
+      }
+    });
+
+    this.setState({ conflicts: this.state.conflicts.filter((c) => !(c.kind === 'diary_entry' && c.id === conflict.id)) });
+    return ok(undefined);
   }
 
   async requestSyncFromUi(): Promise<Result<void, ErrorCode>> {
@@ -547,6 +688,7 @@ export class SyncService {
   }
 
   async resolveConflict(conflict: SyncConflict, keepLocal: boolean): Promise<Result<void, ErrorCode>> {
+    if (conflict.kind === 'diary_entry') return this.resolveDiaryConflict(conflict, keepLocal);
     let localGroupId: string | null = null;
     if (conflict.kind === 'task') {
       const t = await db.tasks.get(conflict.id);

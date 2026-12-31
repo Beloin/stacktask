@@ -20,6 +20,7 @@ describe('StackTasksDB schema/migrations', () => {
     const db = new StackTasksDB('fresh-db-2');
     await db.open();
     expect(db.tables.map((t) => t.name).sort()).toEqual([
+      'diary_day_sync',
       'diary_entries',
       'group_sync',
       'main_state',
@@ -119,6 +120,46 @@ describe('StackTasksDB schema/migrations', () => {
     expect((await upgraded.notes.get('legacy-note'))?.title).toBe('Note');
     expect((await upgraded.main_state.get('main'))?.selected_group_id).toBe(DEFAULT_GROUP_ID);
     expect((await upgraded.wallpaper_blobs.get('appblob://legacy'))?.id).toBe('appblob://legacy');
+    await upgraded.close();
+  });
+
+  it('upgrades from v9 to v10 adding diary_day_sync while preserving diary rows', async () => {
+    const name = 'upgrade-db-v9-v10';
+    class V9DB extends Dexie {
+      task_groups!: Dexie.Table<any, string>;
+      tasks!: Dexie.Table<any, string>;
+      notes!: Dexie.Table<any, string>;
+      diary_entries!: Dexie.Table<any, string>;
+      task_changes!: Dexie.Table<any, string>;
+      group_sync!: Dexie.Table<any, string>;
+      sync_changes!: Dexie.Table<any, string>;
+      main_state!: Dexie.Table<any, string>;
+      wallpaper_blobs!: Dexie.Table<any, string>;
+      constructor() {
+        super(name);
+        this.version(9).stores({
+          task_groups: 'id, &name, created_at',
+          tasks: 'id, group_id, [group_id+status+position], status, position, created_at',
+          notes: 'id, group_id, [group_id+position], position, created_at',
+          diary_entries: 'id, day, [day+created_at], created_at, updated_at, deleted_at',
+          task_changes: 'id, task_id, timestamp',
+          group_sync: 'local_group_id, server_group_id',
+          sync_changes: 'id, group_id, [group_id+synced], [entity_id+synced], entity_type, created_at, synced',
+          main_state: 'key',
+          wallpaper_blobs: 'id, updated_at',
+        });
+      }
+    }
+    const old = new V9DB();
+    await old.open();
+    await old.diary_entries.put({ id: 'diary-1', day: '2026-12-30', content: 'Kept', created_at: '2026-12-30T10:00:00.000Z', updated_at: null, deleted_at: null });
+    await old.close();
+
+    const upgraded = new StackTasksDB(name);
+    await upgraded.open();
+    expect(upgraded.tables.map((t) => t.name).sort()).toContain('diary_day_sync');
+    expect(await upgraded.diary_day_sync.toArray()).toEqual([]);
+    expect((await upgraded.diary_entries.get('diary-1'))?.content).toBe('Kept');
     await upgraded.close();
   });
 });

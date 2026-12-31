@@ -10,6 +10,7 @@ async function resetDb() {
   await Promise.all([
     db.tasks.clear(), db.notes.clear(), db.task_changes.clear(), db.sync_changes.clear(),
     db.group_sync.clear(), db.main_state.clear(), db.wallpaper_blobs.clear(), db.task_groups.clear(),
+    db.diary_entries.clear(), db.diary_day_sync.clear(),
   ]);
   await ensureDefaultState();
 }
@@ -53,7 +54,8 @@ describe('SyncService offline/online transitions', () => {
     const fetchMock = vi.fn()
       .mockRejectedValueOnce(new Error('net down'))
       .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     const waiters: Array<() => void> = [];
     let now = 0;
     const svc = new SyncService({ client: new SyncClient('https://api.test', fetchMock as any), isOnline: () => true, baseRetryMs: 100, maxRetryMs: 100, now: () => now, sleep: async () => { await new Promise<void>((r) => waiters.push(r)); } });
@@ -66,10 +68,12 @@ describe('SyncService offline/online transitions', () => {
 
     now = 100;
     expect(waiters.length).toBe(0); // uses timer, not sleep
-    await new Promise((r) => setTimeout(r, 120));
-    await Promise.resolve();
+    const deadline = Date.now() + 5000;
+    while (svc.getState().status !== 'synced' && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(svc.getState().status).toBe('synced');
     expect(svc.getState().pendingRetryAt).toBeNull();
   });
@@ -78,7 +82,8 @@ describe('SyncService offline/online transitions', () => {
     await db.group_sync.put({ local_group_id: DEFAULT_GROUP_ID, server_group_id: 'srv-default', cursor: 0, last_task_order: '[]', last_note_order: '[]' });
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     const svc = new SyncService({ client: new SyncClient('https://api.test', fetchMock as any), isOnline: () => true });
     svc.setLeader(false);
     const r1 = await svc.syncAll();
@@ -89,7 +94,7 @@ describe('SyncService offline/online transitions', () => {
     svc.setLeader(true);
     const r2 = await svc.syncAll();
     expect(r2.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(svc.getState().status).toBe('synced');
   });
 });

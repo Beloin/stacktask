@@ -7,6 +7,7 @@ describe('diaryService', () => {
   beforeEach(async () => {
     await db.open();
     await db.diary_entries.clear();
+    await db.sync_changes.clear();
   });
 
   it('validates day and content on list/create', async () => {

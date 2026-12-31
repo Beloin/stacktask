@@ -11,6 +11,7 @@ async function resetDb() {
   await Promise.all([
     db.tasks.clear(), db.notes.clear(), db.task_changes.clear(), db.sync_changes.clear(),
     db.group_sync.clear(), db.main_state.clear(), db.wallpaper_blobs.clear(), db.task_groups.clear(),
+    db.diary_entries.clear(), db.diary_day_sync.clear(),
   ]);
   await ensureDefaultState();
 }
@@ -101,6 +102,7 @@ describe('SyncService', () => {
         { id: 'srv-work', name: 'Work' },
       ]), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'srv-local-only', name: 'Local Only' }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ version: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
