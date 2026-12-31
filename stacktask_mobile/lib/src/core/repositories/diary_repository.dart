@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:stacktask_mobile/src/core/database/database_helper.dart';
 import 'package:stacktask_mobile/src/core/models/diary_entry.dart';
+import 'package:stacktask_mobile/src/core/models/diary_sync_models.dart';
 import 'package:stacktask_mobile/src/core/result/result_barrel.dart';
 
 class DiaryRepository {
@@ -42,6 +45,12 @@ class DiaryRepository {
     );
     try {
       await _db.insert(DatabaseHelper.diaryEntriesTable, entry.toMap());
+      await _logChange(
+        day: entry.day,
+        entityId: entry.id,
+        changeType: DiaryChangeType.insert,
+        payload: entry.toMap(),
+      );
       return Success(entry);
     } catch (e) {
       return Failure(
@@ -74,7 +83,14 @@ class DiaryRepository {
         whereArgs: [id],
         limit: 1,
       );
-      return Success(DiaryEntry.fromMap(maps.first));
+      final entry = DiaryEntry.fromMap(maps.first);
+      await _logChange(
+        day: entry.day,
+        entityId: entry.id,
+        changeType: DiaryChangeType.update,
+        payload: maps.first,
+      );
+      return Success(entry);
     } catch (e) {
       return Failure(
         ErrorCode.fromString(message: 'Failed to update diary entry: $e'),
@@ -99,11 +115,40 @@ class DiaryRepository {
           ErrorCode.fromString(message: 'Diary entry not found'),
         );
       }
+      final maps = await _db.query(
+        DatabaseHelper.diaryEntriesTable,
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      await _logChange(
+        day: maps.first['day'] as String,
+        entityId: id,
+        changeType: DiaryChangeType.delete,
+        payload: maps.first,
+      );
       return const Success(null);
     } catch (e) {
       return Failure(
         ErrorCode.fromString(message: 'Failed to delete diary entry: $e'),
       );
     }
+  }
+
+  Future<void> _logChange({
+    required String day,
+    required String entityId,
+    required DiaryChangeType changeType,
+    required Map<String, dynamic> payload,
+  }) async {
+    final change = DiaryChange(
+      id: _uuid.v4(),
+      day: day,
+      entityId: entityId,
+      changeType: changeType,
+      payload: jsonEncode(payload),
+      createdAt: DateTime.now().toUtc(),
+    );
+    await _db.insert(DatabaseHelper.diaryChangesTable, change.toMap());
   }
 }

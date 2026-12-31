@@ -26,6 +26,16 @@ Future<Database> _createTestDatabase() async {
     CREATE INDEX IF NOT EXISTS idx_diary_entries_updated
     ON ${DatabaseHelper.diaryEntriesTable} (updated_at)
   ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS ${DatabaseHelper.diaryChangesTable} (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      change_type TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  ''');
   return db;
 }
 
@@ -159,6 +169,97 @@ void main() {
       expect(updated, isA<Failure>());
       final deleted = await repository.softDelete(id: 'missing', deletedAt: now);
       expect(deleted, isA<Failure>());
+    });
+
+    group('pending change recording', () {
+      Future<List<Map<String, Object?>>> changes() =>
+          db.query(DatabaseHelper.diaryChangesTable);
+
+      test('create records an insert change', () async {
+        final result = await repository.create(
+          day: '2025-03-10',
+          content: 'Hello',
+          createdAt: DateTime.utc(2025, 3, 10, 9),
+        );
+        expect(result, isA<Success>());
+        final rows = await changes();
+        expect(rows, hasLength(1));
+        expect(rows.first['day'], '2025-03-10');
+        expect(rows.first['entity_id'], result.when(
+          success: (entry) => entry.id,
+          failure: (error) => fail('Should not fail: $error'),
+        ));
+        expect(rows.first['change_type'], 'insert');
+        expect(
+          rows.first['payload'],
+          contains('Hello'),
+        );
+      });
+
+      test('update records an update change with the new content',
+          () async {
+        await insertEntry(DiaryEntry(
+          id: 'd-1', day: '2025-03-10', content: 'Before',
+          createdAt: DateTime.utc(2025, 3, 10, 9),
+        ));
+        final result = await repository.update(
+          id: 'd-1',
+          content: 'After',
+          updatedAt: DateTime.utc(2025, 3, 10, 11),
+        );
+        expect(result, isA<Success>());
+        final rows = await changes();
+        expect(rows, hasLength(1));
+        expect(rows.first['entity_id'], 'd-1');
+        expect(rows.first['change_type'], 'update');
+        expect(rows.first['payload'], contains('After'));
+      });
+
+      test('softDelete records a delete change', () async {
+        await insertEntry(DiaryEntry(
+          id: 'd-2', day: '2025-03-11', content: 'Bye',
+          createdAt: DateTime.utc(2025, 3, 11, 9),
+        ));
+        final result = await repository.softDelete(
+          id: 'd-2',
+          deletedAt: DateTime.utc(2025, 3, 11, 12),
+        );
+        expect(result, isA<Success>());
+        final rows = await changes();
+        expect(rows, hasLength(1));
+        expect(rows.first['day'], '2025-03-11');
+        expect(rows.first['entity_id'], 'd-2');
+        expect(rows.first['change_type'], 'delete');
+      });
+
+      test('changes accumulate per mutation', () async {
+        final created = await repository.create(
+          day: '2025-03-10',
+          content: 'One',
+          createdAt: DateTime.utc(2025, 3, 10, 9),
+        );
+        final id = created.when(
+          success: (entry) => entry.id,
+          failure: (error) => fail('Should not fail: $error'),
+        );
+        await repository.update(
+          id: id,
+          content: 'Two',
+          updatedAt: DateTime.utc(2025, 3, 10, 10),
+        );
+        await repository.softDelete(
+          id: id,
+          deletedAt: DateTime.utc(2025, 3, 10, 11),
+        );
+        final rows = await changes();
+        expect(rows.map((r) => r['change_type']).toList(), [
+          'insert',
+          'update',
+          'delete',
+        ]);
+        expect(rows.every((r) => r['day'] == '2025-03-10'), isTrue);
+        expect(rows.every((r) => r['entity_id'] == id), isTrue);
+      });
     });
   });
 }

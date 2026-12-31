@@ -6,3 +6,4 @@ export 'v5_add_notes.dart';
 export 'v6_add_note_position.dart';
 export 'v7_add_group_wallpaper.dart';
 export 'v9_add_diary_entries.dart';
+export 'v10_add_diary_sync_tables.dart';

@@ -17,6 +17,16 @@ Future<Database> _createTestDatabase() async {
       deleted_at TEXT
     )
   ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS ${DatabaseHelper.diaryChangesTable} (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      change_type TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  ''');
   return db;
 }
 
