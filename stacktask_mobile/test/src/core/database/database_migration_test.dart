@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stacktask_mobile/src/core/database/database_helper.dart';
+import 'package:stacktask_mobile/src/core/database/migrations/migrations_barrel.dart';
 import 'package:stacktask_mobile/src/core/models/task_group.dart';
 
 void main() {
@@ -562,6 +563,213 @@ void main() {
 
       await upgraded.close();
       await databaseFactoryFfi.deleteDatabase(path);
+    });
+  });
+
+  group('DatabaseHelper migration v7 -> v9', () {
+    test('adds diary_entries table and indexes while preserving groups', () async {
+      final path = '${inMemoryDatabasePath}_v7_to_v9';
+      final v7 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 7,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE ${DatabaseHelper.groupsTable} (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                wallpaper_uri TEXT,
+                blur_enabled INTEGER NOT NULL DEFAULT 0,
+                blur_strength REAL NOT NULL DEFAULT 10.0,
+                darkening REAL NOT NULL DEFAULT 0.35
+              )
+            ''');
+          },
+        ),
+      );
+      await v7.insert(DatabaseHelper.groupsTable, {
+        'id': 'g-existing',
+        'name': 'Existing',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      await v7.close();
+
+      final helper = DatabaseHelper.instance;
+      final upgraded = await helper.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final columns = await upgraded.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final colNames = columns.map((c) => c['name'] as String).toList();
+      expect(colNames, containsAll([
+        'id', 'day', 'content', 'created_at', 'updated_at', 'deleted_at',
+      ]));
+
+      final indexes = await upgraded.rawQuery(
+        'PRAGMA index_list(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final indexNames = indexes.map((i) => i['name'] as String).toList();
+      expect(indexNames, containsAll([
+        'idx_diary_entries_day_created',
+        'idx_diary_entries_updated',
+      ]));
+
+      final dayCreated = await upgraded.rawQuery(
+        'PRAGMA index_info(idx_diary_entries_day_created)',
+      );
+      expect(dayCreated.map((c) => c['name']).toList(), ['day', 'created_at']);
+
+      final groups = await upgraded.query(DatabaseHelper.groupsTable);
+      expect(groups.length, 1);
+      expect(groups.first['id'], 'g-existing');
+
+      await upgraded.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+
+    test('fresh v9 database creates diary_entries and indexes', () async {
+      final path = '${inMemoryDatabasePath}_fresh_v9';
+      final db = await DatabaseHelper.instance.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final colNames = columns.map((c) => c['name'] as String).toList();
+      expect(colNames, containsAll([
+        'id', 'day', 'content', 'created_at', 'updated_at', 'deleted_at',
+      ]));
+
+      final indexes = await db.rawQuery(
+        'PRAGMA index_list(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final indexNames = indexes.map((i) => i['name'] as String).toList();
+      expect(indexNames, containsAll([
+        'idx_diary_entries_day_created',
+        'idx_diary_entries_updated',
+      ]));
+
+      await db.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+  });
+
+  group('DatabaseHelper migration v9 -> v10', () {
+    test('adds diary sync tables and indexes while preserving entries',
+        () async {
+      final path = '${inMemoryDatabasePath}_v9_to_v10';
+      final v9 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 9,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE ${DatabaseHelper.diaryEntriesTable} (
+                id TEXT PRIMARY KEY,
+                day TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT,
+                deleted_at TEXT
+              )
+            ''');
+          },
+        ),
+      );
+      await v9.insert(DatabaseHelper.diaryEntriesTable, {
+        'id': 'e-1',
+        'day': '2026-12-30',
+        'content': 'Kept',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      await v9.close();
+
+      final helper = DatabaseHelper.instance;
+      final upgraded = await helper.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final cursorColumns = await upgraded.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryDaySyncTable})',
+      );
+      expect(
+        cursorColumns.map((c) => c['name'] as String).toList(),
+        containsAll(['day', 'cursor']),
+      );
+
+      final changeColumns = await upgraded.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryChangesTable})',
+      );
+      expect(changeColumns.map((c) => c['name'] as String).toList(), containsAll([
+        'id', 'day', 'entity_id', 'change_type', 'payload', 'created_at',
+      ]));
+
+      final indexes = await upgraded.rawQuery(
+        'PRAGMA index_list(${DatabaseHelper.diaryChangesTable})',
+      );
+      final indexNames = indexes.map((i) => i['name'] as String).toList();
+      expect(indexNames, containsAll([
+        'idx_diary_changes_day',
+        'idx_diary_changes_entity',
+      ]));
+
+      final entries = await upgraded.query(DatabaseHelper.diaryEntriesTable);
+      expect(entries, hasLength(1));
+      expect(entries.first['id'], 'e-1');
+
+      await upgraded.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+
+    test('fresh v10 database creates diary sync tables', () async {
+      final path = '${inMemoryDatabasePath}_fresh_v10';
+      final db = await DatabaseHelper.instance.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final cursorColumns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryDaySyncTable})',
+      );
+      expect(
+        cursorColumns.map((c) => c['name'] as String).toList(),
+        containsAll(['day', 'cursor']),
+      );
+
+      final changeColumns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryChangesTable})',
+      );
+      expect(changeColumns.map((c) => c['name'] as String).toList(), containsAll([
+        'id', 'day', 'entity_id', 'change_type', 'payload', 'created_at',
+      ]));
+
+      await db.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+
+    test('v10 migration is idempotent when re-run', () async {
+      final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath);
+      const migration = V10AddDiarySyncTables();
+      await migration.up(db);
+      await migration.up(db);
+
+      final cursorColumns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryDaySyncTable})',
+      );
+      expect(cursorColumns, isNotEmpty);
+      final changeColumns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryChangesTable})',
+      );
+      expect(changeColumns, isNotEmpty);
+
+      await db.close();
     });
   });
 }

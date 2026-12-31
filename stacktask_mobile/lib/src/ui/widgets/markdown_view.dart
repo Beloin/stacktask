@@ -76,14 +76,19 @@ MarkdownStyleSheet buildMarkdownStyle(BuildContext context) {
 
 class MarkdownView extends StatelessWidget {
   final String data;
+  final bool selectable;
 
-  const MarkdownView({super.key, required this.data});
+  const MarkdownView({
+    super.key,
+    required this.data,
+    this.selectable = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     return MarkdownBody(
       data: data,
-      selectable: true,
+      selectable: selectable,
       styleSheet: buildMarkdownStyle(context),
       onTapLink: (text, href, title) => launchMarkdownLink(href),
     );
