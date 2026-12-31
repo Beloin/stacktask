@@ -1,0 +1,104 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --panel-2: #f1f2f4;
+  --text: #172b4d;
+  --muted: #5e6c84;
+  --accent: #0c66e4;
+  --accent-hover: #0055cc;
+  --accent-soft: #e9f2ff;
+  --danger: #c9372c;
+  --success: #1f845a;
+  --border: #dfe1e6;
+  --hover: #e4e6ea;
+  --shadow-card: 0 1px 2px rgba(9, 30, 66, 0.18), 0 0 1px rgba(9, 30, 66, 0.12);
+  --shadow-card-hover: 0 4px 12px rgba(9, 30, 66, 0.14);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@layer components {
+  .panel { @apply bg-panel border border-border rounded-lg p-4; box-shadow: var(--shadow-card); }
+  .section-title { @apply text-xs font-semibold uppercase tracking-wider text-muted; }
+  .label { @apply text-xs font-medium text-muted flex flex-col gap-1; }
+  .input { @apply bg-white border border-border rounded-md px-3 py-2 text-sm text-text w-full outline-none transition focus:border-accent; }
+  .input:focus { box-shadow: 0 0 0 1px var(--accent); }
+  .btn { @apply bg-accent text-white font-medium rounded-md px-3 py-2 text-sm transition-colors; }
+  .btn:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { @apply bg-white border border-border text-text rounded-md px-3 py-2 text-sm transition-colors; }
+  .btn-secondary:hover:not(:disabled) { background: var(--panel-2); }
+  .btn-danger { @apply bg-transparent border border-transparent text-danger rounded-md px-3 py-2 text-sm transition-colors; }
+  .btn-danger:hover:not(:disabled) { background: var(--panel-2); }
+  .btn-quiet { @apply bg-transparent border border-transparent text-muted rounded-md px-2 py-1.5 text-sm transition-colors; }
+  .btn-quiet:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .pill { @apply inline-flex items-center rounded bg-panel2 px-2 py-0.5 text-xs font-medium text-muted; }
+  .icon-btn { @apply rounded border border-transparent px-2 py-1 text-xs text-muted transition-colors; }
+  .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+  .group-row { @apply flex items-center gap-2 px-3 py-2 rounded-md w-full text-left text-sm text-text transition-colors; }
+  .group-row:hover { background: var(--panel-2); }
+  .group-row-active { @apply text-accent font-semibold; background: var(--accent-soft); }
+  .group-row-active:hover { background: var(--accent-soft); }
+  .task-card { @apply bg-panel border border-border rounded-lg p-4 flex flex-col gap-3 transition-shadow duration-150; box-shadow: var(--shadow-card); cursor: grab; }
+  .task-card:hover { box-shadow: var(--shadow-card-hover); }
+  .task-card-dragging { z-index: 20; cursor: grabbing; box-shadow: 0 12px 28px rgba(9,30,66,0.22); transition: none; opacity: 0.96; }
+  .task-card-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .note-item { cursor: grab; }
+  .note-item-dragging { z-index: 20; cursor: grabbing; box-shadow: 0 8px 20px rgba(9,30,66,0.18); transition: none; opacity: 0.96; }
+  .note-item-drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .subcard { @apply bg-panel2 border border-border rounded-md p-3; }
+}
+
+.topbar { position: sticky; top: 0; z-index: 30; height: 60px; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 0 1.5rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.brand-mark { @apply w-8 h-8 rounded-md flex items-center justify-center text-white font-semibold text-sm; background: var(--accent); }
+.app-shell { @apply grid gap-6 p-6 items-start; max-width: 1440px; margin: 0 auto; }
+@screen wide {
+  .app-shell { grid-template-columns: 250px minmax(0, 1fr) 300px; }
+}
+.main-column { @apply min-w-0; }
+.task-grid { @apply grid gap-4 grid-cols-1 sm:grid-cols-2; }
+.sidebar-card, .notes-card { @apply bg-panel border border-border rounded-lg p-4; position: sticky; top: 84px; box-shadow: var(--shadow-card); }
+.connection-popover { @apply absolute right-0 top-full mt-2 w-72 bg-panel border border-border rounded-lg p-4 z-50; box-shadow: 0 8px 24px rgba(9,30,66,0.18); }
+.connection-dot { @apply w-2.5 h-2.5 rounded-full inline-block; }
+.dot-online { background: var(--success); }
+.dot-offline { background: var(--danger); }
+.modal-backdrop { @apply fixed inset-0 z-50 flex items-center justify-center p-4; background: rgba(9,30,66,0.54); }
+.modal-panel { @apply w-full max-w-xl bg-panel border border-border rounded-xl p-5; box-shadow: 0 12px 40px rgba(9,30,66,0.24); }
+.modal-wide { max-width: 48rem; }
+.wallpaper-layer { @apply absolute inset-0 overflow-hidden; }
+.wallpaper-image { @apply absolute inset-0 bg-cover bg-center; }
+.wallpaper-scrim { @apply absolute inset-0; }
+.drawer-backdrop { @apply fixed inset-0 z-20; background: rgba(9,30,66,0.4); }
+.task-markdown-compact { max-height: 4.5rem; overflow: hidden; }
+body.dragging-card { user-select: none; }
+.reorder-shift { transition: transform 160ms ease; }
+.switch-loader { @apply flex items-center gap-2 mb-4 rounded-md px-3 py-2 text-xs text-muted; background: var(--panel); border: 1px solid var(--border); }
+.switch-spinner { @apply inline-block w-3.5 h-3.5 rounded-full border-2; border-color: var(--border); border-top-color: var(--accent); animation: switch-spin 0.7s linear infinite; }
+@keyframes switch-spin { to { transform: rotate(360deg); } }
+
+.diary-panel { position: sticky; top: 84px; height: calc(100vh - 108px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 0.5rem; box-shadow: var(--shadow-card); }
+.diary-list { touch-action: pan-y; }
+.diary-entry { max-width: 85%; margin-left: auto; border-radius: 0.5rem; background: var(--accent-soft); border: 1px solid var(--border); padding: 0.5rem 0.75rem; }
+.diary-entry .task-markdown-compact { max-height: none; }
+.diary-entry-actions { opacity: 0; }
+.diary-entry:hover .diary-entry-actions, .diary-entry:focus-within .diary-entry-actions { opacity: 1; }
+@media (hover: none) {
+  .diary-entry-actions { opacity: 1; }
+}
+
+@media (max-width: 899px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar-panel, .notes-panel { position: fixed; top: 72px; bottom: 12px; width: min(340px, calc(100vw - 24px)); z-index: 40; display: none; }
+  .sidebar-panel { left: 12px; }
+  .notes-panel { right: 12px; }
+  .sidebar-panel.drawer-open, .notes-panel.drawer-open { display: block; overflow-y: auto; }
+  .sidebar-card, .notes-card { position: static; }
+  .diary-panel { position: static; height: calc(100dvh - 84px); }
+  .diary-composer { position: sticky; bottom: 0; padding-bottom: env(safe-area-inset-bottom); }
+}
