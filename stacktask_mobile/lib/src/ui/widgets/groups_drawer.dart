@@ -11,7 +11,9 @@ import 'package:stacktask_mobile/src/ui/widgets/new_group_sheet.dart';
 import 'package:stacktask_mobile/src/ui/widgets/wallpaper_editor_sheet.dart';
 
 class GroupsDrawer extends StatelessWidget {
-  const GroupsDrawer({super.key});
+  final VoidCallback? onDiaryTap;
+
+  const GroupsDrawer({super.key, this.onDiaryTap});
 
   @override
   Widget build(BuildContext context) {
@@ -62,28 +64,12 @@ class GroupsDrawer extends StatelessWidget {
                   },
                 ),
                 const Divider(height: 1, color: Colors.white12),
-                InkWell(
-                  onTap: () => _showNewGroup(context, vm),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 16,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.add, color: AppColors.accentLight),
-                        SizedBox(width: 12),
-                        Text(
-                          'New Group',
-                          style: TextStyle(
-                            color: AppColors.accentLight,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                _BottomActionRow(
+                  onNewGroup: () => _showNewGroup(context, vm),
+                  onDiary: () {
+                    Navigator.of(context).pop();
+                    onDiaryTap?.call();
+                  },
                 ),
               ],
             );
@@ -308,6 +294,83 @@ class _DrawerGroupRow extends StatelessWidget {
         taskCount: taskCount,
         isActive: isActive,
         onTap: onTap,
+      ),
+    );
+  }
+}
+
+class _BottomActionRow extends StatelessWidget {
+  static const double _spacing = 10.0;
+
+  final VoidCallback onNewGroup;
+  final VoidCallback onDiary;
+
+  const _BottomActionRow({
+    required this.onNewGroup,
+    required this.onDiary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _BottomActionButton(
+              icon: Icons.add,
+              label: 'New Group',
+              onTap: onNewGroup,
+            ),
+          ),
+          const SizedBox(width: _spacing),
+          Expanded(
+            child: _BottomActionButton(
+              icon: Icons.book_outlined,
+              label: 'Diary',
+              onTap: onDiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BottomActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _BottomActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: AppColors.accentLight),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.accentLight,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:stacktask_mobile/src/core/database/database_helper.dart';
 import 'package:stacktask_mobile/src/core/models/task_group.dart';
 import 'package:stacktask_mobile/src/core/models/task_status.dart';
+import 'package:stacktask_mobile/src/core/repositories/diary_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/group_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/note_repository.dart';
 import 'package:stacktask_mobile/src/core/repositories/stack_repository.dart';
@@ -13,6 +14,8 @@ import 'package:stacktask_mobile/src/core/services/stack_service.dart';
 import 'package:stacktask_mobile/src/core/services/task_group_service.dart';
 import 'package:stacktask_mobile/src/core/state/main_state.dart';
 import 'package:stacktask_mobile/src/core/state/state_service.dart';
+import 'package:stacktask_mobile/src/ui/screens/diary_screen.dart';
+import 'package:stacktask_mobile/src/ui/view_models/diary_view_model.dart';
 import 'package:stacktask_mobile/src/ui/view_models/stack_view_model.dart';
 import 'package:stacktask_mobile/src/ui/widgets/groups_drawer.dart';
 
@@ -65,6 +68,16 @@ Future<Database> _createTestDatabase() async {
       group_id TEXT NOT NULL,
       position INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
+    )
+  ''');
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS ${DatabaseHelper.diaryEntriesTable} (
+      id TEXT PRIMARY KEY,
+      day TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT,
+      deleted_at TEXT
     )
   ''');
   return db;
@@ -206,6 +219,63 @@ void main() {
         find.descendant(of: ignoredButton, matching: find.text('1')),
         findsOneWidget,
       );
+    });
+
+    testWidgets('New Group keeps its behavior', (tester) async {
+      await tester.pumpWidget(_wrapDrawer(viewModel));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('New Group'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create Group'), findsOneWidget);
+    });
+
+    testWidgets('Diary button sits right of New Group and opens today diary',
+        (tester) async {
+      final navigatorKey = GlobalKey<NavigatorState>();
+      DiaryViewModel? diaryVm;
+      await tester.runAsync(() async {
+        diaryVm = DiaryViewModel(
+          repository: DiaryRepository(database: db),
+          now: DateTime(2026, 3, 10),
+        );
+        await diaryVm!.loadVisibleDay();
+      });
+      addTearDown(diaryVm!.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: viewModel,
+          child: MaterialApp(
+            navigatorKey: navigatorKey,
+            home: Scaffold(
+              drawer: GroupsDrawer(
+                onDiaryTap: () => navigatorKey.currentState!.push(
+                  MaterialPageRoute(
+                    builder: (_) => DiaryScreen(viewModel: diaryVm),
+                  ),
+                ),
+              ),
+              body: const Center(child: Text('Home')),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+      await tester.pumpAndSettle();
+
+      final newGroup = tester.getCenter(find.text('New Group'));
+      final diary = tester.getCenter(find.text('Diary'));
+      expect(diary.dx, greaterThan(newGroup.dx));
+
+      await tester.tap(find.text('Diary'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.text('Diary'), findsOneWidget);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('No entries for this day'), findsOneWidget);
     });
   });
 }

@@ -6,12 +6,13 @@ import 'package:stacktask_mobile/src/core/models/task_group.dart';
 
 class DatabaseHelper {
   static const _dbName = 'stacktasks.db';
-  static const _dbVersion = 7;
+  static const _dbVersion = 9;
 
   static const tasksTable = 'tasks';
   static const changesTable = 'task_changes';
   static const groupsTable = 'task_groups';
   static const notesTable = 'notes';
+  static const diaryEntriesTable = 'diary_entries';
 
   static const List<Migration> _migrations = [
     V2AddIsDoneToTasks(),
@@ -20,6 +21,7 @@ class DatabaseHelper {
     V5AddNotes(),
     V6AddNotePosition(),
     V7AddGroupWallpaper(),
+    V9AddDiaryEntries(),
   ];
 
   DatabaseHelper._();
@@ -111,6 +113,25 @@ class DatabaseHelper {
         position INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE $diaryEntriesTable (
+        id TEXT PRIMARY KEY,
+        day TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT,
+        deleted_at TEXT
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX idx_diary_entries_day_created
+      ON $diaryEntriesTable (day, created_at)
+    ''');
+    await db.execute('''
+      CREATE INDEX idx_diary_entries_updated
+      ON $diaryEntriesTable (updated_at)
     ''');
   }
 

@@ -15,6 +15,7 @@ import 'package:stacktask_mobile/src/core/state/state_service.dart';
 import 'package:stacktask_mobile/src/core/theme/app_theme.dart';
 import 'package:stacktask_mobile/src/ui/view_models/stack_view_model.dart';
 import 'package:stacktask_mobile/src/ui/screens/add_task_screen.dart';
+import 'package:stacktask_mobile/src/ui/screens/diary_screen.dart';
 import 'package:stacktask_mobile/src/ui/screens/task_description_screen.dart';
 import 'package:stacktask_mobile/src/ui/widgets/card_stack_widget2.dart';
 import 'package:stacktask_mobile/src/ui/widgets/empty_state_widget.dart';
@@ -123,7 +124,11 @@ class _StackScreenBodyState extends State<_StackScreenBody> {
 
         return Scaffold(
           resizeToAvoidBottomInset: false,
-          drawer: const GroupsDrawer(),
+          drawer: GroupsDrawer(
+            onDiaryTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const DiaryScreen()),
+            ),
+          ),
           endDrawer: const NotesDrawer(),
           floatingActionButton:
               isArchive ? const SizedBox.shrink() : const _FabArea(),

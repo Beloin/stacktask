@@ -564,4 +564,98 @@ void main() {
       await databaseFactoryFfi.deleteDatabase(path);
     });
   });
+
+  group('DatabaseHelper migration v7 -> v9', () {
+    test('adds diary_entries table and indexes while preserving groups', () async {
+      final path = '${inMemoryDatabasePath}_v7_to_v9';
+      final v7 = await databaseFactoryFfi.openDatabase(
+        path,
+        options: OpenDatabaseOptions(
+          version: 7,
+          onCreate: (db, _) async {
+            await db.execute('''
+              CREATE TABLE ${DatabaseHelper.groupsTable} (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                wallpaper_uri TEXT,
+                blur_enabled INTEGER NOT NULL DEFAULT 0,
+                blur_strength REAL NOT NULL DEFAULT 10.0,
+                darkening REAL NOT NULL DEFAULT 0.35
+              )
+            ''');
+          },
+        ),
+      );
+      await v7.insert(DatabaseHelper.groupsTable, {
+        'id': 'g-existing',
+        'name': 'Existing',
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      await v7.close();
+
+      final helper = DatabaseHelper.instance;
+      final upgraded = await helper.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final columns = await upgraded.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final colNames = columns.map((c) => c['name'] as String).toList();
+      expect(colNames, containsAll([
+        'id', 'day', 'content', 'created_at', 'updated_at', 'deleted_at',
+      ]));
+
+      final indexes = await upgraded.rawQuery(
+        'PRAGMA index_list(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final indexNames = indexes.map((i) => i['name'] as String).toList();
+      expect(indexNames, containsAll([
+        'idx_diary_entries_day_created',
+        'idx_diary_entries_updated',
+      ]));
+
+      final dayCreated = await upgraded.rawQuery(
+        'PRAGMA index_info(idx_diary_entries_day_created)',
+      );
+      expect(dayCreated.map((c) => c['name']).toList(), ['day', 'created_at']);
+
+      final groups = await upgraded.query(DatabaseHelper.groupsTable);
+      expect(groups.length, 1);
+      expect(groups.first['id'], 'g-existing');
+
+      await upgraded.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+
+    test('fresh v9 database creates diary_entries and indexes', () async {
+      final path = '${inMemoryDatabasePath}_fresh_v9';
+      final db = await DatabaseHelper.instance.openForTesting(
+        path: path,
+        factory: databaseFactoryFfi,
+      );
+
+      final columns = await db.rawQuery(
+        'PRAGMA table_info(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final colNames = columns.map((c) => c['name'] as String).toList();
+      expect(colNames, containsAll([
+        'id', 'day', 'content', 'created_at', 'updated_at', 'deleted_at',
+      ]));
+
+      final indexes = await db.rawQuery(
+        'PRAGMA index_list(${DatabaseHelper.diaryEntriesTable})',
+      );
+      final indexNames = indexes.map((i) => i['name'] as String).toList();
+      expect(indexNames, containsAll([
+        'idx_diary_entries_day_created',
+        'idx_diary_entries_updated',
+      ]));
+
+      await db.close();
+      await databaseFactoryFfi.deleteDatabase(path);
+    });
+  });
 }

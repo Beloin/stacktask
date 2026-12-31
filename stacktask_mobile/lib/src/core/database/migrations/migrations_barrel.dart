@@ -5,3 +5,4 @@ export 'v4_add_status_to_tasks.dart';
 export 'v5_add_notes.dart';
 export 'v6_add_note_position.dart';
 export 'v7_add_group_wallpaper.dart';
+export 'v9_add_diary_entries.dart';
